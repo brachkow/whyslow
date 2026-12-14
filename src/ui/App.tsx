@@ -6,18 +6,18 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { useMemo, useRef, useState } from 'react'
 
 import { byCpu, byMemory, byRuntime, collectDescendants } from '../analyze'
-import { formatCpu, formatMemory } from '../format'
 import { killProcesses, nudgeParent } from '../kill'
 import type { KillSignal } from '../kill'
 import { arrangeSections, isZombie } from '../origin'
 import { currentPlatform } from '../platform'
 import { searchGroups } from '../search'
-import type { SwapUsage } from '../platform/types'
 import type { AnalyzedProcess, ProcessGroup } from '../types'
 import { BatchDetail, GroupDetail, ProcessDetail } from './Detail'
 import { isSelectable, rowAtLine, rowsInRange, visibleWindow } from './layout'
 import type { Row } from './layout'
 import { GroupRow, ProcessRow, QuietRow, SectionRow } from './Rows'
+import { Monitor, MONITOR_ROWS } from './Monitor'
+import { useMonitor } from './use-monitor'
 import { useSnapshot } from './use-snapshot'
 
 type Sort = 'cpu' | 'memory' | 'runtime'
@@ -43,26 +43,15 @@ const SELF_PID = process.pid
 const ZOMBIE_NUDGE_WAIT_MS = 1000
 const SELF_REASON = 'Nothing to kill: that is whyslow itself'
 
-// macOS grows swap on demand, so only Linux has a total worth showing
-const swapLabel = (swap: SwapUsage) => {
-  const used = formatMemory(swap.usedBytes / 1024)
-  if (swap.totalBytes === null) {
-    return `Swap ${used}`
-  }
-  if (swap.totalBytes === 0) {
-    return 'Swap off'
-  }
-  return `Swap ${used} of ${formatMemory(swap.totalBytes / 1024)}`
-}
-
 const DETAIL_ROWS = 7
-// Status line, detail pane and key hints
-const CHROME_ROWS = 2 + DETAIL_ROWS
+// Status line, live monitor, detail pane and key hints
+const CHROME_ROWS = 2 + MONITOR_ROWS + DETAIL_ROWS
 
 export const App = () => {
   const { exit } = useApp()
   const { columns, rows: terminalRows } = useWindowSize()
   const { snapshot, loading, error, refresh } = useSnapshot()
+  const monitor = useMonitor()
   const [sort, setSort] = useState<Sort>('cpu')
   const [showQuiet, setShowQuiet] = useState(false)
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
@@ -314,9 +303,6 @@ export const App = () => {
 
   const footerMode = (confirming?.prompt && 'stopParent') || (confirming && 'confirm') || (searching && 'search') || 'hints'
 
-  // Per-process CPU is per core like in Activity Monitor, the machine total is shared across all cores
-  const machineCpu = snapshot.processes.reduce((sum, process) => sum + process.cpuPercent, 0) / CORES
-  const totalRssKb = snapshot.processes.reduce((sum, process) => sum + process.rssKb, 0)
   const visibleRows = visibleWindow(rows, currentIndex, listHeight)
 
   const listRef = useRef(null)
@@ -355,16 +341,10 @@ export const App = () => {
     <Box flexDirection="column" width={columns}>
       <Box gap={2}>
         <Text bold color="cyan">whyslow</Text>
-        <Text>{`${snapshot.processes.length} processes`}</Text>
-        <Text>{`CPU ${formatCpu(machineCpu)} of ${CORES} cores`}</Text>
-        {snapshot.memory.usedBytes !== null && (
-          <Text>{`Memory ${formatMemory(snapshot.memory.usedBytes / 1024)} of ${formatMemory(snapshot.memory.totalBytes / 1024)}`}</Text>
-        )}
-        {snapshot.memory.swap && <Text>{swapLabel(snapshot.memory.swap)}</Text>}
-        <Text dimColor>{`RSS ${formatMemory(totalRssKb)}`}</Text>
         <Text dimColor>{`sort: ${sort}`}</Text>
         {loading && <Text color="yellow">refreshing…</Text>}
       </Box>
+      <Monitor monitor={monitor} cores={CORES} width={columns} />
       {error && <Text color="red">{error}</Text>}
 
       <Box ref={listRef} flexDirection="column" height={listHeight} overflow="hidden">

@@ -19,6 +19,7 @@ describe('formatMemory', () => {
     [512, '512K'],
     [2048, '2M'],
     [1024 * 1024 * 1.5, '1.5G'],
+    [1024 * 1024 * 1024 * 1.8, '1.8T'],
   ])('formats %d KB as %s', (input, expected) => {
     expect(formatMemory(input)).toBe(expected)
   })

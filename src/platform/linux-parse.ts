@@ -172,3 +172,27 @@ export const parseDesktopName = (content: string): string | null => {
 
 // Template instances like getty@tty1.service are defined in getty@.service
 export const unitFileName = (unit: string) => unit.replace(TEMPLATE_INSTANCE, '@.')
+
+// /proc/vmstat counts swapped pages; the page size comes from the caller because it varies on arm64
+export const parseVmstatSwap = (content: string, pageSize: number): { swapIns: number, swapOuts: number } | null => {
+  const values = new Map(content.split('\n').map(line => line.split(' ') as [string, string]))
+  const swapIns = Number(values.get('pswpin'))
+  const swapOuts = Number(values.get('pswpout'))
+  return Number.isNaN(swapIns) || Number.isNaN(swapOuts) ? null : { swapIns: swapIns * pageSize, swapOuts: swapOuts * pageSize }
+}
+
+const PROCS_RUNNING = /^procs_running (\d+)$/m
+
+// Threads running or ready to run at this moment, from /proc/stat
+export const parseProcsRunning = (content: string): number | null => {
+  const match = PROCS_RUNNING.exec(content)?.[1]
+  return match ? Number(match) : null
+}
+
+const KERNEL_PAGE_SIZE = /^KernelPageSize:\s+(\d+) kB$/m
+
+// First mapping in /proc/self/smaps; all of a process's regular mappings use the kernel's base page size
+export const parseKernelPageSize = (smaps: string): number | null => {
+  const kb = KERNEL_PAGE_SIZE.exec(smaps)?.[1]
+  return kb ? Number(kb) * 1024 : null
+}

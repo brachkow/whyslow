@@ -12,6 +12,9 @@ import {
   parseListeningSockets,
   parseMeminfo,
   parseMeminfoSwap,
+  parseKernelPageSize,
+  parseProcsRunning,
+  parseVmstatSwap,
   parsePasswd,
   parseProcStat,
   parseProcStatus,
@@ -118,10 +121,29 @@ const readListeningPorts = async (processes: ProcessInfo[]) => {
   return new Map(entries.filter(([, ports]) => ports.length > 0))
 }
 
+let pageSize: Promise<number | null> | null = null
+const readPageSize = () => {
+  pageSize ??= readOrNull('/proc/self/smaps').then(smaps => (smaps ? parseKernelPageSize(smaps) : null))
+  return pageSize
+}
+
+const readMemoryCounters = async () => {
+  const [vmstat, size] = await Promise.all([readOrNull('/proc/vmstat'), readPageSize()])
+  const swap = vmstat && size ? parseVmstatSwap(vmstat, size) : null
+  return swap ? { compressedBytes: null, compressions: null, decompressions: null, ...swap } : null
+}
+
 const readMemoryUsage = async () => {
-  const meminfo = await readOrNull('/proc/meminfo')
+  const [meminfo, counters] = await Promise.all([readOrNull('/proc/meminfo'), readMemoryCounters()])
   const memory = (meminfo ? parseMeminfo(meminfo) : null) ?? { usedBytes: null, totalBytes: os.totalmem() }
-  return { ...memory, swap: meminfo ? parseMeminfoSwap(meminfo) : null }
+  return { ...memory, swap: meminfo ? parseMeminfoSwap(meminfo) : null, counters }
+}
+
+// procs_running includes whyslow itself while it reads the file
+const readRunQueue = async () => {
+  const stat = await readOrNull('/proc/stat')
+  const running = stat ? parseProcsRunning(stat) : null
+  return running === null ? (os.loadavg()[0] ?? 0) : Math.max(0, running - 1)
 }
 
 const configHome = () => process.env.XDG_CONFIG_HOME ?? path.join(os.homedir(), '.config')
@@ -269,4 +291,6 @@ export const linux: Platform = {
   readCwds,
   readListeningPorts,
   readMemoryUsage,
+  readRunQueue,
+  swapVolume: '/',
 }

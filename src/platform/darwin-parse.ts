@@ -1,6 +1,7 @@
 import path from 'node:path'
 
 import type { ProcessInfo } from '../types'
+import type { MemoryCounters } from './types'
 
 // Handles ps `etime` ([[dd-]hh:]mm:ss) and `time` (mmm:ss.cc or [dd-]hh:mm:ss.cc)
 export const parseDuration = (value: string): number => {
@@ -122,13 +123,17 @@ export const parseLsofPorts = (output: string): Map<number, number[]> =>
 const VM_PAGE_SIZE = /page size of (\d+) bytes/
 const VM_STAT_LINE = /^"?([^":]+)"?:\s+(\d+)\.?$/
 
-// Same definition as Activity Monitor's Memory Used: app memory (anonymous minus purgeable) + wired + compressed
-export const parseVmStatUsedBytes = (output: string): number | null => {
-  const pageSize = Number(VM_PAGE_SIZE.exec(output)?.[1])
-  const pages = new Map(output.split('\n').flatMap((line) => {
+const parseVmStat = (output: string) => ({
+  pageSize: Number(VM_PAGE_SIZE.exec(output)?.[1]),
+  pages: new Map(output.split('\n').flatMap((line) => {
     const match = VM_STAT_LINE.exec(line.trim())
     return match?.[1] && match[2] ? [[match[1], Number(match[2])] as const] : []
-  }))
+  })),
+})
+
+// Same definition as Activity Monitor's Memory Used: app memory (anonymous minus purgeable) + wired + compressed
+export const parseVmStatUsedBytes = (output: string): number | null => {
+  const { pageSize, pages } = parseVmStat(output)
   const anonymous = pages.get('Anonymous pages')
   const purgeable = pages.get('Pages purgeable')
   const wired = pages.get('Pages wired down')
@@ -149,4 +154,24 @@ export const parseSwapUsedBytes = (output: string): number | null => {
   const [, amount, unit] = SWAP_USED.exec(output) ?? []
   const multiplier = UNIT_BYTES[unit ?? '']
   return amount && multiplier ? Math.round(Number(amount) * multiplier) : null
+}
+
+// Swap files hold compressed memory, so swap-ins return to the compressor and swap-outs leave it
+export const parseVmStatCounters = (output: string): MemoryCounters | null => {
+  const { pageSize, pages } = parseVmStat(output)
+  const occupied = pages.get('Pages occupied by compressor')
+  const compressions = pages.get('Compressions')
+  const decompressions = pages.get('Decompressions')
+  const swapIns = pages.get('Swapins')
+  const swapOuts = pages.get('Swapouts')
+  if (!pageSize || occupied === undefined || compressions === undefined || decompressions === undefined || swapIns === undefined || swapOuts === undefined) {
+    return null
+  }
+  return {
+    compressedBytes: occupied * pageSize,
+    compressions: compressions * pageSize,
+    decompressions: decompressions * pageSize,
+    swapIns: swapIns * pageSize,
+    swapOuts: swapOuts * pageSize,
+  }
 }

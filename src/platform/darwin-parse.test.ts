@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { parseDuration, parseLaunchctlList, parseLsofCwd, parseLsofPorts, parsePsOutput, parseSwapUsedBytes, parseVmStatUsedBytes } from './darwin-parse'
+import { parseDuration, parseLaunchctlList, parseLsofCwd, parseLsofPorts, parsePsOutput, parseSwapUsedBytes, parseVmStatCounters, parseVmStatUsedBytes } from './darwin-parse'
 
 describe('parseDuration', () => {
   it.each([
@@ -107,5 +107,30 @@ describe('parseSwapUsedBytes', () => {
 
   it('returns null on unexpected output', () => {
     expect(parseSwapUsedBytes('')).toBeNull()
+  })
+})
+
+describe('parseVmStatCounters', () => {
+  const output = [
+    'Mach Virtual Memory Statistics: (page size of 16384 bytes)',
+    'Pages occupied by compressor:                 300.',
+    'Decompressions:                           4160720622.',
+    'Compressions:                             4629313675.',
+    'Swapins:                                   246451674.',
+    'Swapouts:                                  264805311.',
+  ].join('\n')
+
+  it('turns page counts into bytes', () => {
+    expect(parseVmStatCounters(output)).toEqual({
+      compressedBytes: 300 * 16_384,
+      compressions: 4_629_313_675 * 16_384,
+      decompressions: 4_160_720_622 * 16_384,
+      swapIns: 246_451_674 * 16_384,
+      swapOuts: 264_805_311 * 16_384,
+    })
+  })
+
+  it('returns null when a counter is missing', () => {
+    expect(parseVmStatCounters(output.replace('Swapins', 'Something else'))).toBeNull()
   })
 })

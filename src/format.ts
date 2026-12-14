@@ -17,6 +17,9 @@ export const formatDuration = (totalSec: number): string => {
 }
 
 export const formatMemory = (kb: number): string => {
+  if (kb >= 1024 * 1024 * 1024) {
+    return `${(kb / 1024 / 1024 / 1024).toFixed(1)}T`
+  }
   if (kb >= 1024 * 1024) {
     return `${(kb / 1024 / 1024).toFixed(1)}G`
   }

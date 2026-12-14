@@ -8,6 +8,9 @@ import {
   parseListeningSockets,
   parseMeminfo,
   parseMeminfoSwap,
+  parseKernelPageSize,
+  parseProcsRunning,
+  parseVmstatSwap,
   parsePasswd,
   parseProcStat,
   parseProcStatus,
@@ -168,5 +171,37 @@ describe('parseMeminfoSwap', () => {
 
   it('returns null when the swap lines are missing', () => {
     expect(parseMeminfoSwap('MemTotal:        8196876 kB\n')).toBeNull()
+  })
+})
+
+describe('parseVmstatSwap', () => {
+  const vmstat = 'nr_free_pages 123\npswpin 10\npswpout 30\npgfault 99\n'
+
+  it('turns swapped pages into bytes with the given page size', () => {
+    expect(parseVmstatSwap(vmstat, 16_384)).toEqual({ swapIns: 10 * 16_384, swapOuts: 30 * 16_384 })
+  })
+
+  it('returns null without swap counters', () => {
+    expect(parseVmstatSwap('nr_free_pages 123\n', 4096)).toBeNull()
+  })
+})
+
+describe('parseProcsRunning', () => {
+  it('reads the running thread count', () => {
+    expect(parseProcsRunning('cpu  1 2 3 4\nctxt 999\nprocs_running 5\nprocs_blocked 1\n')).toBe(5)
+  })
+
+  it('returns null when the line is missing', () => {
+    expect(parseProcsRunning('cpu  1 2 3 4\n')).toBeNull()
+  })
+})
+
+describe('parseKernelPageSize', () => {
+  it('reads the page size of the first mapping', () => {
+    expect(parseKernelPageSize('Size:  132 kB\nKernelPageSize:       64 kB\nMMUPageSize:  64 kB\n')).toBe(65_536)
+  })
+
+  it('returns null without the field', () => {
+    expect(parseKernelPageSize('Size:  132 kB\n')).toBeNull()
   })
 })

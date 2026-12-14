@@ -5,7 +5,7 @@ import path from 'node:path'
 import { exec, execOrThrow } from '../exec'
 import type { ProcessInfo } from '../types'
 import { describeMacosProcess, isMacosPath } from './darwin-descriptions'
-import { parseLaunchctlList, parseLsofCwd, parseLsofPorts, parsePsOutput, parseSwapUsedBytes, parseVmStatUsedBytes, STAT_FIELDS } from './darwin-parse'
+import { parseLaunchctlList, parseLsofCwd, parseLsofPorts, parsePsOutput, parseSwapUsedBytes, parseVmStatCounters, parseVmStatUsedBytes, STAT_FIELDS } from './darwin-parse'
 import type { AppInfo, Platform, PlatformRules, ServiceInfo } from './types'
 
 // C locale keeps `%cpu` decimal separator a dot
@@ -29,8 +29,12 @@ const readMemoryUsage = async () => {
     usedBytes: parseVmStatUsedBytes(vmStat.stdout),
     totalBytes: os.totalmem(),
     swap: swapUsed === null ? null : { usedBytes: swapUsed, totalBytes: null },
+    counters: parseVmStatCounters(vmStat.stdout),
   }
 }
+
+// macOS has no instant run queue count; the 1-minute load average is the closest and lags behind
+const readRunQueue = () => Promise.resolve(os.loadavg()[0] ?? 0)
 
 // Other users' processes are not readable without root, so only ask for ours
 const readCwds = async (): Promise<Map<number, string>> => {
@@ -170,4 +174,7 @@ export const darwin: Platform = {
   readCwds,
   readListeningPorts,
   readMemoryUsage,
+  readRunQueue,
+  // Swap files sit on the VM volume, which shares its APFS container's free space with the data volume
+  swapVolume: '/System/Volumes/Data',
 }

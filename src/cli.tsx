@@ -58,7 +58,8 @@ const tui = async () => {
     <MouseProvider>
       <App />
     </MouseProvider>,
-    { alternateScreen: true },
+    // The live monitor animates a few lines several times a second; redrawing only those avoids flicker
+    { alternateScreen: true, incrementalRendering: true },
   )
   await waitUntilExit()
 }
