@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { makeAnalyzed } from '../test-factories'
 import type { ProcessGroup } from '../types'
-import { rowAtLine, visibleWindow } from './layout'
+import { rowAtLine, rowsInRange, visibleWindow } from './layout'
 import type { Row } from './layout'
 
 const group: ProcessGroup = {
@@ -67,5 +67,25 @@ describe('visibleWindow', () => {
     const withSection = [section('a'), groupRow('1'), groupRow('2')]
 
     expect([visibleWindow(withSection, 1, 3), visibleWindow(withSection, 1, 4)].map(window => window.map(row => row.key))).toEqual([['1', '2'], ['a', '1', '2']])
+  })
+})
+
+describe('rowsInRange', () => {
+  const rows = [section('apps'), groupRow('firefox'), processRow('firefox/1'), section('macos'), groupRow('backupd')]
+
+  it('takes the selectable rows between anchor and cursor, skipping section titles', () => {
+    expect(rowsInRange(rows, 1, 4).map(row => row.key)).toEqual(['firefox', 'firefox/1', 'backupd'])
+  })
+
+  it('works when the cursor is above the anchor', () => {
+    expect(rowsInRange(rows, 4, 2).map(row => row.key)).toEqual(['firefox/1', 'backupd'])
+  })
+
+  it('holds one row when anchor and cursor match', () => {
+    expect(rowsInRange(rows, 2, 2).map(row => row.key)).toEqual(['firefox/1'])
+  })
+
+  it('is empty when the anchor row is gone', () => {
+    expect(rowsInRange(rows, -1, 2)).toEqual([])
   })
 })

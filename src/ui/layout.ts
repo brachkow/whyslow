@@ -46,3 +46,13 @@ export const rowAtLine = (rows: Row[], line: number): Row | undefined => {
   }
   return undefined
 }
+
+// Selectable rows between the shift-selection anchor and the cursor, in list order
+export const rowsInRange = (rows: Row[], anchorIndex: number, cursorIndex: number): Row[] => {
+  if (anchorIndex === -1 || cursorIndex === -1) {
+    return []
+  }
+  const start = Math.min(anchorIndex, cursorIndex)
+  const end = Math.max(anchorIndex, cursorIndex)
+  return rows.slice(start, end + 1).filter(isSelectable)
+}

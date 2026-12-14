@@ -14,8 +14,8 @@ import { currentPlatform } from '../platform'
 import { searchGroups } from '../search'
 import type { SwapUsage } from '../platform/types'
 import type { AnalyzedProcess, ProcessGroup } from '../types'
-import { GroupDetail, ProcessDetail } from './Detail'
-import { isSelectable, rowAtLine, visibleWindow } from './layout'
+import { BatchDetail, GroupDetail, ProcessDetail } from './Detail'
+import { isSelectable, rowAtLine, rowsInRange, visibleWindow } from './layout'
 import type { Row } from './layout'
 import { GroupRow, ProcessRow, QuietRow, SectionRow } from './Rows'
 import { useSnapshot } from './use-snapshot'
@@ -67,6 +67,8 @@ export const App = () => {
   const [showQuiet, setShowQuiet] = useState(false)
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
+  // Where a shift-selection started; the batch runs from here to the cursor
+  const [anchorKey, setAnchorKey] = useState<string | null>(null)
   const [confirming, setConfirming] = useState<KillTarget | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [query, setQuery] = useState('')
@@ -105,14 +107,29 @@ export const App = () => {
   const selectedIndex = rows.findIndex(row => row.key === selectedKey && isSelectable(row))
   const currentIndex = selectedIndex === -1 ? (selectableIndexes[0] ?? 0) : selectedIndex
   const selected = rows[currentIndex]
+  const anchorIndex = anchorKey === null ? -1 : rows.findIndex(row => row.key === anchorKey && isSelectable(row))
+  const batch = rowsInRange(rows, anchorIndex, currentIndex)
+  const batchKeys = new Set(batch.map(row => row.key))
+  const isBatch = batch.length > 1
   const listHeight = Math.max(3, terminalRows - CHROME_ROWS - (error ? 1 : 0))
 
-  const moveSelection = (delta: number) => {
+  // With `extend` the cursor moves and the anchor stays, otherwise any batch is dropped
+  const selectRow = (row: Row, extend: boolean) => {
+    if (extend && anchorIndex === -1) {
+      setAnchorKey(selected?.key ?? null)
+    }
+    if (!extend) {
+      setAnchorKey(null)
+    }
+    setSelectedKey(row.key)
+  }
+
+  const moveSelection = (delta: number, extend = false) => {
     const position = selectableIndexes.indexOf(currentIndex)
     const next = selectableIndexes[Math.min(selectableIndexes.length - 1, Math.max(0, position + delta))]
     const row = next === undefined ? undefined : rows[next]
     if (row) {
-      setSelectedKey(row.key)
+      selectRow(row, extend)
     }
   }
 
@@ -124,6 +141,7 @@ export const App = () => {
       next.add(group.id)
     }
     setExpanded(next)
+    setAnchorKey(null)
     setSelectedKey(group.id)
   }
 
@@ -184,10 +202,30 @@ export const App = () => {
     return SELF_REASON
   }
 
+  // Overlapping rows (a group and its own processes) share pids, so the set counts each process once
+  const batchTargetOf = (batchRows: Row[]): KillTarget | string => {
+    const pids = new Set(batchRows.flatMap((row) => {
+      const target = killTargetOf(row)
+      return typeof target === 'string' ? [] : target.pids
+    }))
+    // Zombies are gone already and ignore signals
+    for (const pid of pids) {
+      const process = byPid.get(pid)
+      if (process && isZombie(process)) {
+        pids.delete(pid)
+      }
+    }
+    if (pids.size === 0) {
+      return 'Nothing to kill in the selection: only zombies or whyslow itself'
+    }
+    return { label: `${batchRows.length} selected rows: ${pids.size} processes`, pids: [...pids] }
+  }
+
   const kill = (target: KillTarget, signal: KillSignal) => {
     const result = killProcesses(target.pids, signal)
     const failures = result.failed.length > 0 ? `, ${result.failed.length} failed: ${result.failed[0]?.error}` : ''
     setMessage(`Sent ${signal} to ${result.killed.length} processes${failures}`)
+    setAnchorKey(null)
     void refresh()
   }
 
@@ -204,10 +242,10 @@ export const App = () => {
         setQuery(query.slice(0, -1))
       }
       if (key.upArrow) {
-        moveSelection(-1)
+        moveSelection(-1, key.shift)
       }
       if (key.downArrow) {
-        moveSelection(1)
+        moveSelection(1, key.shift)
       }
       if (isTypedText(input, key)) {
         setQuery(query + input)
@@ -224,6 +262,10 @@ export const App = () => {
       return
     }
 
+    if (key.escape && isBatch) {
+      setAnchorKey(null)
+      return
+    }
     if (key.escape && query) {
       setQuery('')
       return
@@ -234,11 +276,11 @@ export const App = () => {
     if (input === '/') {
       setSearching(true)
     }
-    if (key.upArrow || input === 'k') {
-      moveSelection(-1)
+    if (key.upArrow || input === 'k' || input === 'K') {
+      moveSelection(-1, key.shift)
     }
-    if (key.downArrow || input === 'j') {
-      moveSelection(1)
+    if (key.downArrow || input === 'j' || input === 'J') {
+      moveSelection(1, key.shift)
     }
     if (key.return && (selected?.kind === 'group' || selected?.kind === 'process')) {
       toggleGroup(selected.group)
@@ -251,6 +293,12 @@ export const App = () => {
     }
     if (input === 'r') {
       void refresh()
+    }
+    if (input === 'x' && isBatch) {
+      const target = batchTargetOf(batch)
+      setMessage(typeof target === 'string' ? target : null)
+      setConfirming(typeof target === 'string' ? null : target)
+      return
     }
     if (input === 'x') {
       const zombies = zombiesOf(selected)
@@ -284,19 +332,23 @@ export const App = () => {
       return
     }
     const row = rowAtLine(visibleRows, event.y - bounds.top)
+    if (row && isSelectable(row) && event.shift) {
+      selectRow(row, true)
+      return
+    }
     if (row?.kind === 'group') {
       toggleGroup(row.group)
     }
     if (row?.kind === 'process') {
-      setSelectedKey(row.key)
+      selectRow(row, false)
     }
   })
 
   const renderRow = (row: Row) => ({
     section: () => row.kind === 'section' && <SectionRow key={row.key} section={row.section} count={row.count} />,
     quiet: () => row.kind === 'quiet' && <QuietRow key={row.key} count={row.count} />,
-    group: () => row.kind === 'group' && <GroupRow key={row.key} group={row.group} expanded={isExpanded(row.group)} selected={row === selected} width={columns} />,
-    process: () => row.kind === 'process' && <ProcessRow key={row.key} process={row.process} ports={snapshot.ports.get(row.process.pid) ?? []} selected={row === selected} width={columns} />,
+    group: () => row.kind === 'group' && <GroupRow key={row.key} group={row.group} expanded={isExpanded(row.group)} selected={row === selected || batchKeys.has(row.key)} width={columns} />,
+    process: () => row.kind === 'process' && <ProcessRow key={row.key} process={row.process} ports={snapshot.ports.get(row.process.pid) ?? []} selected={row === selected || batchKeys.has(row.key)} width={columns} />,
   }[row.kind]())
 
   return (
@@ -320,8 +372,9 @@ export const App = () => {
       </Box>
 
       <Box flexDirection="column" height={DETAIL_ROWS} flexShrink={0} overflow="hidden" borderStyle="round" borderDimColor paddingX={1}>
-        {selected?.kind === 'group' && <GroupDetail group={selected.group} byPid={byPid} width={columns - 4} />}
-        {selected?.kind === 'process' && <ProcessDetail process={selected.process} byPid={byPid} cwd={snapshot.cwds.get(selected.process.pid)} ports={snapshot.ports.get(selected.process.pid) ?? []} width={columns - 4} />}
+        {isBatch && <BatchDetail rows={batch} />}
+        {!isBatch && selected?.kind === 'group' && <GroupDetail group={selected.group} byPid={byPid} width={columns - 4} />}
+        {!isBatch && selected?.kind === 'process' && <ProcessDetail process={selected.process} byPid={byPid} cwd={snapshot.cwds.get(selected.process.pid)} ports={snapshot.ports.get(selected.process.pid) ?? []} width={columns - 4} />}
       </Box>
 
       {{
@@ -355,7 +408,8 @@ export const App = () => {
           <Text wrap="truncate">
             {query && <Text color="cyan">{`/${query} `}</Text>}
             {query && <Text dimColor>{`${matches?.size ?? 0} groups, esc clears · `}</Text>}
-            <Text dimColor>{`${message ? `${message} · ` : ''}↑↓ move · enter/click expand · / search · x kill · a quiet · s sort · r refresh · q quit`}</Text>
+            {isBatch && <Text color="cyan">{`${batch.length} selected, x kills all, esc clears · `}</Text>}
+            <Text dimColor>{`${message ? `${message} · ` : ''}↑↓ move · shift+↑↓ select · enter/click expand · / search · x kill · a quiet · s sort · r refresh · q quit`}</Text>
           </Text>
         ),
       }[footerMode]()}
