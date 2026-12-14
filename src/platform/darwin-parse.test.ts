@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { parseDuration, parseLaunchctlList, parseLsofCwd, parseLsofPorts, parsePsOutput, parseVmStatUsedBytes } from './darwin-parse'
+import { parseDuration, parseLaunchctlList, parseLsofCwd, parseLsofPorts, parsePsOutput, parseSwapUsedBytes, parseVmStatUsedBytes } from './darwin-parse'
 
 describe('parseDuration', () => {
   it.each([
@@ -89,5 +89,23 @@ describe('parseVmStatUsedBytes', () => {
 
   it('returns null when a field is missing', () => {
     expect(parseVmStatUsedBytes(output.replace('Anonymous pages', 'Something else'))).toBeNull()
+  })
+})
+
+describe('parseSwapUsedBytes', () => {
+  it('reads used swap in megabytes', () => {
+    expect(parseSwapUsedBytes('total = 11264.00M  used = 9893.12M  free = 1370.88M  (encrypted)')).toBe(Math.round(9893.12 * 1024 ** 2))
+  })
+
+  it('reads used swap in gigabytes', () => {
+    expect(parseSwapUsedBytes('total = 4.00G  used = 1.50G  free = 2.50G')).toBe(1.5 * 1024 ** 3)
+  })
+
+  it('reads zero when nothing is swapped', () => {
+    expect(parseSwapUsedBytes('total = 0.00M  used = 0.00M  free = 0.00M')).toBe(0)
+  })
+
+  it('returns null on unexpected output', () => {
+    expect(parseSwapUsedBytes('')).toBeNull()
   })
 })

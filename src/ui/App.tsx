@@ -12,6 +12,7 @@ import type { KillSignal } from '../kill'
 import { arrangeSections, isZombie } from '../origin'
 import { currentPlatform } from '../platform'
 import { searchGroups } from '../search'
+import type { SwapUsage } from '../platform/types'
 import type { AnalyzedProcess, ProcessGroup } from '../types'
 import { GroupDetail, ProcessDetail } from './Detail'
 import { isSelectable, rowAtLine, visibleWindow } from './layout'
@@ -41,6 +42,18 @@ const SELF_PID = process.pid
 // Enough for a parent to handle SIGCHLD and collect its children
 const ZOMBIE_NUDGE_WAIT_MS = 1000
 const SELF_REASON = 'Nothing to kill: that is whyslow itself'
+
+// macOS grows swap on demand, so only Linux has a total worth showing
+const swapLabel = (swap: SwapUsage) => {
+  const used = formatMemory(swap.usedBytes / 1024)
+  if (swap.totalBytes === null) {
+    return `Swap ${used}`
+  }
+  if (swap.totalBytes === 0) {
+    return 'Swap off'
+  }
+  return `Swap ${used} of ${formatMemory(swap.totalBytes / 1024)}`
+}
 
 const DETAIL_ROWS = 7
 // Status line, detail pane and key hints
@@ -295,6 +308,7 @@ export const App = () => {
         {snapshot.memory.usedBytes !== null && (
           <Text>{`Memory ${formatMemory(snapshot.memory.usedBytes / 1024)} of ${formatMemory(snapshot.memory.totalBytes / 1024)}`}</Text>
         )}
+        {snapshot.memory.swap && <Text>{swapLabel(snapshot.memory.swap)}</Text>}
         <Text dimColor>{`RSS ${formatMemory(totalRssKb)}`}</Text>
         <Text dimColor>{`sort: ${sort}`}</Text>
         {loading && <Text color="yellow">refreshing…</Text>}

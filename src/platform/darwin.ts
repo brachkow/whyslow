@@ -5,7 +5,7 @@ import path from 'node:path'
 import { exec, execOrThrow } from '../exec'
 import type { ProcessInfo } from '../types'
 import { describeMacosProcess, isMacosPath } from './darwin-descriptions'
-import { parseLaunchctlList, parseLsofCwd, parseLsofPorts, parsePsOutput, parseVmStatUsedBytes, STAT_FIELDS } from './darwin-parse'
+import { parseLaunchctlList, parseLsofCwd, parseLsofPorts, parsePsOutput, parseSwapUsedBytes, parseVmStatUsedBytes, STAT_FIELDS } from './darwin-parse'
 import type { AppInfo, Platform, PlatformRules, ServiceInfo } from './types'
 
 // C locale keeps `%cpu` decimal separator a dot
@@ -23,8 +23,13 @@ const readProcesses = async (): Promise<ProcessInfo[]> => {
 }
 
 const readMemoryUsage = async () => {
-  const { stdout } = await exec('vm_stat', [], env)
-  return { usedBytes: parseVmStatUsedBytes(stdout), totalBytes: os.totalmem() }
+  const [vmStat, swapUsage] = await Promise.all([exec('vm_stat', [], env), exec('sysctl', ['-n', 'vm.swapusage'], env)])
+  const swapUsed = parseSwapUsedBytes(swapUsage.stdout)
+  return {
+    usedBytes: parseVmStatUsedBytes(vmStat.stdout),
+    totalBytes: os.totalmem(),
+    swap: swapUsed === null ? null : { usedBytes: swapUsed, totalBytes: null },
+  }
 }
 
 // Other users' processes are not readable without root, so only ask for ours

@@ -84,6 +84,17 @@ export const parseMeminfo = (content: string): { usedBytes: number, totalBytes: 
   return { usedBytes: (totalKb - availableKb) * 1024, totalBytes: totalKb * 1024 }
 }
 
+// Linux swap is a fixed-size partition or file, so the total is a real limit; 0 means swap is off
+export const parseMeminfoSwap = (content: string): { usedBytes: number, totalBytes: number } | null => {
+  const values = parseKeyValues(content)
+  const totalKb = Number.parseInt(values.get('SwapTotal') ?? '', 10)
+  const freeKb = Number.parseInt(values.get('SwapFree') ?? '', 10)
+  if (Number.isNaN(totalKb) || Number.isNaN(freeKb)) {
+    return null
+  }
+  return { usedBytes: (totalKb - freeKb) * 1024, totalBytes: totalKb * 1024 }
+}
+
 const TCP_LISTEN = '0A'
 
 // /proc/net/tcp and tcp6 rows: local address as HEX_IP:HEX_PORT, state in hex, socket inode

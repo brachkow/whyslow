@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { takeSnapshot } from '../snapshot'
 import type { Snapshot } from '../snapshot'
 
-const EMPTY: Snapshot = { processes: [], groups: [], cwds: new Map(), ports: new Map(), memory: { usedBytes: null, totalBytes: 0 } }
+const EMPTY: Snapshot = { processes: [], groups: [], cwds: new Map(), ports: new Map(), memory: { usedBytes: null, totalBytes: 0, swap: null } }
 
 export const useSnapshot = () => {
   const [snapshot, setSnapshot] = useState<Snapshot>(EMPTY)

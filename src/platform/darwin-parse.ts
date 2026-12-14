@@ -139,3 +139,14 @@ export const parseVmStatUsedBytes = (output: string): number | null => {
   }
   return (anonymous - purgeable + wired + compressed) * pageSize
 }
+
+const SWAP_USED = /used = ([\d.]+)([GKM])/
+const UNIT_BYTES: Record<string, number> = { K: 1024, M: 1024 ** 2, G: 1024 ** 3 }
+
+// `sysctl -n vm.swapusage`: "total = 11264.00M  used = 9893.12M  free = 1370.88M  (encrypted)"
+// Only `used` matters: macOS adds swap files as needed, so `total` is the current file size, not a limit
+export const parseSwapUsedBytes = (output: string): number | null => {
+  const [, amount, unit] = SWAP_USED.exec(output) ?? []
+  const multiplier = UNIT_BYTES[unit ?? '']
+  return amount && multiplier ? Math.round(Number(amount) * multiplier) : null
+}

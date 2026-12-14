@@ -11,6 +11,7 @@ import {
   parseDesktopName,
   parseListeningSockets,
   parseMeminfo,
+  parseMeminfoSwap,
   parsePasswd,
   parseProcStat,
   parseProcStatus,
@@ -119,7 +120,8 @@ const readListeningPorts = async (processes: ProcessInfo[]) => {
 
 const readMemoryUsage = async () => {
   const meminfo = await readOrNull('/proc/meminfo')
-  return (meminfo ? parseMeminfo(meminfo) : null) ?? { usedBytes: null, totalBytes: os.totalmem() }
+  const memory = (meminfo ? parseMeminfo(meminfo) : null) ?? { usedBytes: null, totalBytes: os.totalmem() }
+  return { ...memory, swap: meminfo ? parseMeminfoSwap(meminfo) : null }
 }
 
 const configHome = () => process.env.XDG_CONFIG_HOME ?? path.join(os.homedir(), '.config')

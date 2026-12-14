@@ -7,6 +7,7 @@ import {
   parseDesktopName,
   parseListeningSockets,
   parseMeminfo,
+  parseMeminfoSwap,
   parsePasswd,
   parseProcStat,
   parseProcStatus,
@@ -150,5 +151,22 @@ describe('parseDesktopName', () => {
 describe('unitFileName', () => {
   it('maps template instances to their template', () => {
     expect([unitFileName('getty@tty1.service'), unitFileName('ssh.service')]).toEqual(['getty@.service', 'ssh.service'])
+  })
+})
+
+describe('parseMeminfoSwap', () => {
+  it('counts swap that is not free as used', () => {
+    expect(parseMeminfoSwap('SwapTotal:       2097148 kB\nSwapFree:        1048574 kB\n')).toEqual({
+      usedBytes: (2_097_148 - 1_048_574) * 1024,
+      totalBytes: 2_097_148 * 1024,
+    })
+  })
+
+  it('reports a zero total when swap is off', () => {
+    expect(parseMeminfoSwap('SwapTotal:             0 kB\nSwapFree:              0 kB\n')).toEqual({ usedBytes: 0, totalBytes: 0 })
+  })
+
+  it('returns null when the swap lines are missing', () => {
+    expect(parseMeminfoSwap('MemTotal:        8196876 kB\n')).toBeNull()
   })
 })

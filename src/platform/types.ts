@@ -33,9 +33,17 @@ export type PlatformRules = {
   systemGroupOf: (process: ProcessInfo, service: ServiceInfo | undefined) => SystemGroup | null
 }
 
+export type SwapUsage = {
+  usedBytes: number
+  // null where swap files grow on demand (macOS), so there is no limit to compare against
+  totalBytes: number | null
+}
+
 export type MemoryUsage = {
   usedBytes: number | null
   totalBytes: number
+  // null when the platform could not report it
+  swap: SwapUsage | null
 }
 
 export type Platform = {
