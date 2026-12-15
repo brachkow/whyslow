@@ -3,14 +3,17 @@ import os from 'node:os'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { useEffect, useState } from 'react'
 
-import { cpuRates, memoryRates } from '../flow'
+import { cpuRates, memoryRates, sustainedQueue } from '../flow'
 import type { CoreTimes, CpuRates, MemoryRates } from '../flow'
 import { currentPlatform } from '../platform'
 import type { MemoryUsage } from '../platform/types'
 
 const POLL_MS = 1000
-// Seconds of history in the "waiting" sparklines
-export const HISTORY_LENGTH = 30
+// Seconds of swap-ins kept for the verdict, so its wording does not flip every second
+export const RECENT_SEC = 5
+// A run queue has to stay high this many seconds before threads count as waiting.
+// On macOS a fresh figure arrives every 5 seconds, so this spans two of them
+const SUSTAIN_SEC = 6
 
 export type Monitor = {
   cpu: CpuRates | null
@@ -20,18 +23,16 @@ export type Monitor = {
   flows: MemoryRates | null
   // Free space on the volume swap grows into; null when it can't be read
   diskFreeBytes: number | null
-  coreWaitHistory: number[]
-  diskWaitHistory: number[]
+  // Bytes read back from swap in each of the last few seconds
+  recentSwapIns: number[]
 }
 
-const EMPTY: Monitor = { cpu: null, waitingForCore: 0, memory: null, flows: null, diskFreeBytes: null, coreWaitHistory: [], diskWaitHistory: [] }
+const EMPTY: Monitor = { cpu: null, waitingForCore: 0, memory: null, flows: null, diskFreeBytes: null, recentSwapIns: [] }
 
 const readCoreTimes = (): CoreTimes[] => os.cpus().map(cpu => cpu.times)
 
 // Space available to regular users, the same figure `df` shows
 const readDiskFree = (volume: string) => fs.statfs(volume).then(stats => stats.bavail * stats.bsize, () => null)
-
-const remember = (history: number[], value: number) => [...history, value].slice(-HISTORY_LENGTH)
 
 // Live CPU and memory figures, separate from the process snapshot, which only refreshes on demand
 export const useMonitor = () => {
@@ -46,6 +47,9 @@ export const useMonitor = () => {
       const cores = os.availableParallelism()
       let previous = { at: Date.now(), cores: readCoreTimes(), memory: await platform.readMemoryUsage().catch(() => null) }
       const firstDiskFree = await readDiskFree(platform.swapVolume)
+      // The first reading only primes platforms that derive the run queue from the change between two readings
+      await platform.readRunQueue().catch(() => null)
+      let recentQueues: number[] = []
       if (!control.stopped) {
         setMonitor(state => ({ ...state, memory: previous.memory, diskFreeBytes: firstDiskFree }))
       }
@@ -54,7 +58,7 @@ export const useMonitor = () => {
         await sleep(POLL_MS)
         const [memory, runQueue, diskFreeBytes] = await Promise.all([
           platform.readMemoryUsage().catch(() => null),
-          platform.readRunQueue().catch(() => 0),
+          platform.readRunQueue().catch(() => null),
           readDiskFree(platform.swapVolume),
         ])
         const current = { at: Date.now(), cores: readCoreTimes(), memory }
@@ -62,7 +66,10 @@ export const useMonitor = () => {
           ? memoryRates(previous.memory.counters, memory.counters, current.at - previous.at)
           : null
         const cpu = cpuRates(previous.cores, current.cores)
-        const waitingForCore = Math.max(0, runQueue - cores)
+        // Without a reading there is nothing to judge, and old readings no longer describe the present
+        recentQueues = runQueue === null ? [] : [...recentQueues, runQueue].slice(-SUSTAIN_SEC)
+        const waitingForCore = Math.max(0, sustainedQueue(recentQueues) - cores)
+        const swappingIn = flows?.swappingIn ?? 0
         previous = current
 
         if (!control.stopped) {
@@ -72,8 +79,7 @@ export const useMonitor = () => {
             memory,
             flows,
             diskFreeBytes,
-            coreWaitHistory: remember(state.coreWaitHistory, waitingForCore),
-            diskWaitHistory: remember(state.diskWaitHistory, flows?.swappingIn ?? 0),
+            recentSwapIns: [...state.recentSwapIns, swappingIn].slice(-RECENT_SEC),
           }))
         }
       }

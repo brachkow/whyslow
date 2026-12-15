@@ -6,6 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { useMemo, useRef, useState } from 'react'
 
 import { byCpu, byMemory, byRuntime, collectDescendants } from '../analyze'
+import { assess, recentAverage } from '../flow'
 import { killProcesses, nudgeParent } from '../kill'
 import type { KillSignal } from '../kill'
 import { arrangeSections, isZombie } from '../origin'
@@ -16,8 +17,8 @@ import { BatchDetail, GroupDetail, ProcessDetail } from './Detail'
 import { isSelectable, rowAtLine, rowsInRange, visibleWindow } from './layout'
 import type { Row } from './layout'
 import { GroupRow, ProcessRow, QuietRow, SectionRow } from './Rows'
-import { Monitor, MONITOR_ROWS } from './Monitor'
-import { useMonitor } from './use-monitor'
+import { Monitor, MONITOR_ROWS, Verdict } from './Monitor'
+import { RECENT_SEC, useMonitor } from './use-monitor'
 import { useSnapshot } from './use-snapshot'
 
 type Sort = 'cpu' | 'memory' | 'runtime'
@@ -52,6 +53,14 @@ export const App = () => {
   const { columns, rows: terminalRows } = useWindowSize()
   const { snapshot, loading, error, refresh } = useSnapshot()
   const monitor = useMonitor()
+  const assessment = assess({
+    waitingForCore: monitor.waitingForCore,
+    cores: CORES,
+    swappingIn: recentAverage(monitor.recentSwapIns, RECENT_SEC),
+    pressure: monitor.memory?.pressure ?? null,
+    swap: monitor.memory?.swap ?? null,
+    diskFreeBytes: monitor.diskFreeBytes,
+  })
   const [sort, setSort] = useState<Sort>('cpu')
   const [showQuiet, setShowQuiet] = useState(false)
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
@@ -340,11 +349,22 @@ export const App = () => {
   return (
     <Box flexDirection="column" width={columns}>
       <Box gap={2}>
-        <Text bold color="cyan">whyslow</Text>
-        <Text dimColor>{`sort: ${sort}`}</Text>
-        {loading && <Text color="yellow">refreshing…</Text>}
+        <Box flexShrink={0}>
+          <Text bold color="cyan">whyslow</Text>
+        </Box>
+        <Box flexGrow={1} flexShrink={1}>
+          <Verdict verdict={assessment.verdict} />
+        </Box>
+        <Box flexShrink={0}>
+          <Text dimColor>{`sort: ${sort}`}</Text>
+        </Box>
+        {loading && (
+          <Box flexShrink={0}>
+            <Text color="yellow">refreshing…</Text>
+          </Box>
+        )}
       </Box>
-      <Monitor monitor={monitor} cores={CORES} width={columns} />
+      <Monitor monitor={monitor} assessment={assessment} cores={CORES} />
       {error && <Text color="red">{error}</Text>}
 
       <Box ref={listRef} flexDirection="column" height={listHeight} overflow="hidden">

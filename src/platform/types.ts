@@ -41,20 +41,23 @@ export type SwapUsage = {
 
 // Totals since boot in bytes, so two reads a second apart give a rate
 export type MemoryCounters = {
-  // The compressor fields are null on Linux, which has no compressor in this picture
-  compressedBytes: number | null
-  compressions: number | null
-  decompressions: number | null
   swapIns: number
   swapOuts: number
 }
 
+// The system's own verdict on how hard it works to fit everything into memory
+export type MemoryPressure = 'normal' | 'warning' | 'critical'
+
 export type MemoryUsage = {
   usedBytes: number | null
   totalBytes: number
+  // RAM taken by compressed memory, part of `usedBytes`; null without a compressor (Linux)
+  compressedBytes: number | null
   // null when the platform could not report it
   swap: SwapUsage | null
   counters: MemoryCounters | null
+  // null where the system gives no such verdict (Linux)
+  pressure: MemoryPressure | null
 }
 
 export type Platform = {
@@ -67,8 +70,8 @@ export type Platform = {
   readCwds: (processes: ProcessInfo[]) => Promise<Map<number, string>>
   readListeningPorts: (processes: ProcessInfo[]) => Promise<Map<number, number[]>>
   readMemoryUsage: () => Promise<MemoryUsage>
-  // Threads that want a core right now, including those running
-  readRunQueue: () => Promise<number>
+  // Threads that want a core right now, including those running; null while that is not known yet
+  readRunQueue: () => Promise<number | null>
   // Mount point of the volume swap lives on, or shares free space with
   swapVolume: string
 }

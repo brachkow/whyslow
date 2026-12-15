@@ -5,7 +5,8 @@ import path from 'node:path'
 import { exec, execOrThrow } from '../exec'
 import type { ProcessInfo } from '../types'
 import { describeMacosProcess, isMacosPath } from './darwin-descriptions'
-import { parseLaunchctlList, parseLsofCwd, parseLsofPorts, parsePsOutput, parseSwapUsedBytes, parseVmStatCounters, parseVmStatUsedBytes, STAT_FIELDS } from './darwin-parse'
+import { createRunQueueEstimator } from './darwin-load'
+import { parseLaunchctlList, parseLsofCwd, parseLsofPorts, parsePressureLevel, parsePsOutput, parseSwapUsedBytes, parseVmStatCompressedBytes, parseVmStatCounters, parseVmStatUsedBytes, STAT_FIELDS } from './darwin-parse'
 import type { AppInfo, Platform, PlatformRules, ServiceInfo } from './types'
 
 // C locale keeps `%cpu` decimal separator a dot
@@ -23,18 +24,23 @@ const readProcesses = async (): Promise<ProcessInfo[]> => {
 }
 
 const readMemoryUsage = async () => {
-  const [vmStat, swapUsage] = await Promise.all([exec('vm_stat', [], env), exec('sysctl', ['-n', 'vm.swapusage'], env)])
-  const swapUsed = parseSwapUsedBytes(swapUsage.stdout)
+  const [vmStat, sysctl] = await Promise.all([
+    exec('vm_stat', [], env),
+    exec('sysctl', ['vm.swapusage', 'kern.memorystatus_vm_pressure_level'], env),
+  ])
+  const swapUsed = parseSwapUsedBytes(sysctl.stdout)
   return {
     usedBytes: parseVmStatUsedBytes(vmStat.stdout),
     totalBytes: os.totalmem(),
+    compressedBytes: parseVmStatCompressedBytes(vmStat.stdout),
     swap: swapUsed === null ? null : { usedBytes: swapUsed, totalBytes: null },
     counters: parseVmStatCounters(vmStat.stdout),
+    pressure: parsePressureLevel(sysctl.stdout),
   }
 }
 
-// macOS has no instant run queue count; the 1-minute load average is the closest and lags behind
-const readRunQueue = () => Promise.resolve(os.loadavg()[0] ?? 0)
+const estimateRunQueue = createRunQueueEstimator()
+const readRunQueue = () => Promise.resolve(estimateRunQueue(os.loadavg()[0] ?? 0, Date.now()))
 
 // Other users' processes are not readable without root, so only ask for ours
 const readCwds = async (): Promise<Map<number, string>> => {

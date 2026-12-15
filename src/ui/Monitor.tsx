@@ -1,159 +1,169 @@
 import { Box, Text } from 'ink'
 import { useEffect, useState } from 'react'
 
-import { arrow, coreWaitLevel, FLOW_THRESHOLDS, levelOf, sparkline, WAIT_WORDS } from '../flow'
-import type { Level } from '../flow'
+import { FLOW_THRESHOLDS, levelOf, queue, sparkline, stream, swapInLevel, waitingThreads } from '../flow'
+import type { Assessment, Level } from '../flow'
 import { formatMemory } from '../format'
 import type { SwapUsage } from '../platform/types'
-import { HISTORY_LENGTH } from './use-monitor'
 import type { Monitor as MonitorState } from './use-monitor'
 
-export const MONITOR_ROWS = 6
+export const MONITOR_ROWS = 4
 
 const FRAME_MS = 150
-// Grid shared by both sections: section label, headline figure, then the flows.
-// Sized so the macOS memory row fits an 80-column terminal
-const LABEL_WIDTH = 7
-const VALUE_WIDTH = 19
-const ARROW_LENGTH = 6
-const WIDE_TERMINAL = 86
-const NAME_WIDTH = 'system'.length
-const LEVEL_WIDTH = Math.max(...(['quiet', 'busy', 'heavy'] satisfies Level[]).map(level => level.length))
-// The disk-wait sparkline tops out at twice the "heavy" rate, so a heavy second fills half the bar
-const DISK_WAIT_SCALE = FLOW_THRESHOLDS.swap.heavy * 2
+// A diagram of boxes joined by pipes. The widths add up to an 80-column terminal
+const INLET_WIDTH = 10
+const CPU_WIDTH = 19
+const BOX_GAP = 1
+const MEMORY_WIDTH = 19
+const PIPE_WIDTH = 17
+const SWAP_WIDTH = 14
+const INLET_LABEL_WIDTH = 5
+// Share of the whole machine at which work flowing into the CPU counts as busy or heavy
+const CPU_FLOW = { busy: 0.1, heavy: 0.6 }
 
-// What a zero second looks like in the sparklines
-const BASELINE = sparkline([0], 1)
-
+// Green is fine, yellow is tight, red means something waits
+const STATE_COLORS: Record<Level, string> = { quiet: 'green', busy: 'yellow', heavy: 'red' }
+// A busy CPU or memory going out to disk is not a wait yet, so these never turn red
 const FLOW_COLORS: Record<Level, string> = { quiet: 'gray', busy: 'green', heavy: 'yellow' }
-// Waiting is what users feel as slowness, so only these turn red
-const WAIT_COLORS: Record<Level, string> = { quiet: 'green', busy: 'yellow', heavy: 'red' }
+const WAIT_COLORS: Record<Level, string> = { quiet: 'gray', busy: 'yellow', heavy: 'red' }
 
 const memoryText = (bytes: number) => formatMemory(bytes / 1024)
 
-// macOS grows swap on demand, so only Linux has a total worth showing
-const swapLabel = (swap: SwapUsage | null) => {
-  if (swap === null) {
-    return 'Swap ?'
-  }
-  if (swap.totalBytes === null) {
-    return `Swap ${memoryText(swap.usedBytes)}`
-  }
-  if (swap.totalBytes === 0) {
-    return 'Swap off'
-  }
-  return `Swap ${memoryText(swap.usedBytes)} of ${memoryText(swap.totalBytes)}`
+export const Verdict = ({ verdict }: { verdict: Assessment['verdict'] }) => (
+  <Text wrap="truncate">
+    <Text color={STATE_COLORS[verdict.level]}>● </Text>
+    <Text color={verdict.level === 'quiet' ? undefined : STATE_COLORS[verdict.level]} bold={verdict.level !== 'quiet'}>{verdict.text}</Text>
+  </Text>
+)
+
+type Content = { text: string, color?: string, dim?: boolean }
+type Row = 0 | 1 | 2 | 3
+
+// One line of a four-line box: titled top border, two lines of content, bottom border.
+// Drawn by hand because the border carries the title and the state color
+const BoxLine = ({ row, title, width, level, lines }: { row: Row, title: string, width: number, level: Level, lines: [Content, Content] }) => {
+  const color = STATE_COLORS[level]
+  const inner = width - 4
+  const content = (line: Content) => (
+    <Text>
+      <Text color={color}>│ </Text>
+      <Text color={line.color} dimColor={line.dim}>{line.text.slice(0, inner).padEnd(inner)}</Text>
+      <Text color={color}> │</Text>
+    </Text>
+  )
+
+  return {
+    0: () => (
+      <Text color={color}>
+        {'╭ '}
+        <Text bold>{title}</Text>
+        {` ${'─'.repeat(Math.max(0, width - title.length - 4))}╮`}
+      </Text>
+    ),
+    1: () => content(lines[0]),
+    2: () => content(lines[1]),
+    3: () => <Text color={color}>{`╰${'─'.repeat(width - 2)}╯`}</Text>,
+  }[row]()
 }
 
-const compressorLevel = (bytesPerSecond: number | null | undefined) => levelOf(bytesPerSecond ?? 0, FLOW_THRESHOLDS.compressor)
-const swapLevel = (bytesPerSecond: number | null | undefined) => levelOf(bytesPerSecond ?? 0, FLOW_THRESHOLDS.swap)
+// Swap that grows on demand (macOS) has no size of its own; fixed swap (Linux) does
+const swapText = (swap: SwapUsage | null) => {
+  if (swap === null) {
+    return '?'
+  }
+  if (swap.totalBytes === null) {
+    return memoryText(swap.usedBytes)
+  }
+  if (swap.totalBytes === 0) {
+    return 'off'
+  }
+  return `${memoryText(swap.usedBytes)} of ${memoryText(swap.totalBytes)}`
+}
 
-type FlowSpec = { direction: 'right' | 'left', level: Level, name?: string }
+const ROWS: Row[] = [0, 1, 2, 3]
 
-const Flow = ({ direction, level, name, frame }: FlowSpec & { frame: number }) => (
-  <Text>
-    {' '}
-    {name !== undefined && <Text dimColor>{`${name.padStart(NAME_WIDTH)} `}</Text>}
-    <Text color={FLOW_COLORS[level]} dimColor={level === 'quiet'}>
-      {`${arrow(ARROW_LENGTH, direction, level, frame)} ${level.padEnd(LEVEL_WIDTH)} `}
-    </Text>
-  </Text>
-)
+type MonitorProps = { monitor: MonitorState, assessment: Assessment, cores: number }
 
-// Two flows stacked between two places: one on the first line, one on the second
-const Link = ({ top, bottom, frame }: { top: FlowSpec, bottom: FlowSpec, frame: number }) => (
-  <Box flexDirection="column" flexShrink={0}>
-    <Flow {...top} frame={frame} />
-    <Flow {...bottom} frame={frame} />
-  </Box>
-)
-
-// `note` uses the second line, which is otherwise empty next to the stacked flows
-const Place = ({ label, width, note }: { label: string, width?: number, note?: string }) => (
-  <Box flexDirection="column" flexShrink={0}>
-    <Text bold>{label.padEnd(width ?? 0)}</Text>
-    <Text dimColor>{note ?? ' '}</Text>
-  </Box>
-)
-
-// Fixed width from the first second, so nothing after it moves; seconds not sampled yet are a dim baseline
-const History = ({ values, scale }: { values: number[], scale: number }) => (
-  <Text>
-    <Text color="gray" dimColor>{BASELINE.repeat(Math.max(0, HISTORY_LENGTH - values.length))}</Text>
-    {`${sparkline(values, scale)} `}
-  </Text>
-)
-
-const WaitLine = ({ label, history, scale, level }: { label: string, history: number[], scale: number, level: Level }) => (
-  <Text wrap="truncate">
-    {' '.repeat(LABEL_WIDTH)}
-    <Text dimColor>{label.padEnd(VALUE_WIDTH)}</Text>
-    <Text color={WAIT_COLORS[level]}>
-      <History values={history} scale={scale} />
-      {WAIT_WORDS[level]}
-    </Text>
-  </Text>
-)
-
-const SectionLabel = ({ title }: { title: string }) => (
-  <Box flexShrink={0}>
-    <Text bold>{title.padEnd(LABEL_WIDTH)}</Text>
-  </Box>
-)
-
-type MonitorProps = { monitor: MonitorState, cores: number, width: number }
-
-export const Monitor = ({ monitor, cores, width }: MonitorProps) => {
+export const Monitor = ({ monitor, assessment, cores }: MonitorProps) => {
+  const { cpu, memory, flows } = monitor
+  const busy = (cpu?.apps ?? 0) + (cpu?.system ?? 0)
+  const workLevel = levelOf(busy, CPU_FLOW)
+  const outLevel = levelOf(flows?.swappingOut ?? 0, FLOW_THRESHOLDS.swap)
+  const inLevel = swapInLevel(flows?.swappingIn ?? 0)
+  // Quiet pipes are empty, so the frame timer only runs while something moves
+  const moving = [workLevel, outLevel, inLevel].some(level => level !== 'quiet')
   const [frame, setFrame] = useState(0)
 
   useEffect(() => {
+    if (!moving) {
+      return
+    }
     const timer = setInterval(() => setFrame(value => value + 1), FRAME_MS)
     return () => clearInterval(timer)
-  }, [])
+  }, [moving])
 
-  const { cpu, memory, flows } = monitor
-  const busy = cpu ? Math.round((cpu.apps + cpu.system) * 100) : 0
+  const percent = `${Math.round(busy * 100)}%`
+  const withBars = `${percent.padEnd(4)} ${sparkline(cpu?.cores ?? [], 1)}`
+  const cpuLines: [Content, Content] = [
+    { text: withBars.length <= CPU_WIDTH - 4 ? withBars : `${percent} of ${cores} cores` },
+    { text: waitingThreads(monitor.waitingForCore), color: assessment.cpu === 'quiet' ? undefined : STATE_COLORS[assessment.cpu], dim: assessment.cpu === 'quiet' },
+  ]
   const used = memory?.usedBytes ?? null
-  const ram = used === null ? 'RAM ?' : `RAM ${memoryText(used)} of ${memoryText(memory?.totalBytes ?? 0)}`
-  // Linux has no compressor, so its RAM sends memory straight to swap
-  const compressed = memory?.counters?.compressedBytes ?? null
-  const hasCompressor = compressed !== null
-  // The full wording only fits next to the macOS memory row on terminals wider than the 80-column minimum
-  const diskFreeWording = width >= WIDE_TERMINAL ? 'disk free' : 'free'
-  const diskFree = monitor.diskFreeBytes === null ? undefined : `${memoryText(monitor.diskFreeBytes)} ${diskFreeWording}`
+  const compressed = memory?.compressedBytes ?? null
+  const memoryLines: [Content, Content] = [
+    { text: used === null ? '?' : `${memoryText(used)} of ${memoryText(memory?.totalBytes ?? 0)}` },
+    { text: compressed === null ? '' : `${memoryText(compressed)} compressed`, dim: true },
+  ]
+  const swapLines: [Content, Content] = [
+    { text: swapText(memory?.swap ?? null) },
+    { text: monitor.diskFreeBytes === null ? '' : `${memoryText(monitor.diskFreeBytes)} free`, dim: true },
+  ]
+
+  const waiting = monitor.waitingForCore
+  const inletStream = INLET_WIDTH - INLET_LABEL_WIDTH
+  // Work streams into the CPU on the first line; threads that found no free core line up on the second
+  const inlet = (row: Row) => ({
+    0: () => ' '.repeat(INLET_WIDTH),
+    1: () => (
+      <Text>
+        <Text dimColor>{'work'.padEnd(INLET_LABEL_WIDTH)}</Text>
+        <Text color={FLOW_COLORS[workLevel]} dimColor={workLevel === 'quiet'}>{stream(inletStream, 'right', workLevel, frame)}</Text>
+      </Text>
+    ),
+    2: () => (waiting > 0
+      ? (
+          <Text>
+            <Text dimColor>{'wait'.padEnd(INLET_LABEL_WIDTH)}</Text>
+            <Text color={WAIT_COLORS[assessment.cpu]}>{`${queue(waiting, inletStream - 1)}▶`}</Text>
+          </Text>
+        )
+      : ' '.repeat(INLET_WIDTH)),
+    3: () => ' '.repeat(INLET_WIDTH),
+  }[row]())
+
+  const pipeLabel = (label: string, level: Level, colors: Record<Level, string>) => (
+    <Text color={colors[level]} dimColor={level === 'quiet'}>{` ${label} ${level}`.padEnd(PIPE_WIDTH)}</Text>
+  )
+  // Memory leaves for disk through the top pipe and comes back through the bottom one
+  const pipes = (row: Row) => ({
+    0: () => pipeLabel('to disk', outLevel, FLOW_COLORS),
+    1: () => <Text color={FLOW_COLORS[outLevel]} dimColor={outLevel === 'quiet'}>{stream(PIPE_WIDTH, 'right', outLevel, frame)}</Text>,
+    2: () => <Text color={WAIT_COLORS[inLevel]} dimColor={inLevel === 'quiet'}>{stream(PIPE_WIDTH, 'left', inLevel, frame)}</Text>,
+    3: () => pipeLabel('from disk', inLevel, WAIT_COLORS),
+  }[row]())
 
   return (
     <Box flexDirection="column" flexShrink={0}>
-      <Box height={2} overflow="hidden">
-        <SectionLabel title="CPU" />
-        <Place label={`${busy}% of ${cores} cores`} width={VALUE_WIDTH} />
-        <Link
-          top={{ direction: 'right', level: levelOf(cpu?.apps ?? 0, FLOW_THRESHOLDS.cpu), name: 'apps' }}
-          bottom={{ direction: 'right', level: levelOf(cpu?.system ?? 0, FLOW_THRESHOLDS.cpu), name: 'system' }}
-          frame={frame}
-        />
-        <Place label={sparkline(cpu?.cores ?? [], 1)} />
-      </Box>
-      <WaitLine label="waiting for a core" history={monitor.coreWaitHistory} scale={cores} level={coreWaitLevel(monitor.waitingForCore, cores)} />
-      <Box height={2} overflow="hidden">
-        <SectionLabel title="Memory" />
-        <Place label={ram} width={VALUE_WIDTH} />
-        {hasCompressor && (
-          <Link
-            top={{ direction: 'right', level: compressorLevel(flows?.compressing) }}
-            bottom={{ direction: 'left', level: compressorLevel(flows?.decompressing) }}
-            frame={frame}
-          />
-        )}
-        {hasCompressor && <Place label={`Compressed ${memoryText(compressed)}`} />}
-        <Link
-          top={{ direction: 'right', level: swapLevel(flows?.swappingOut) }}
-          bottom={{ direction: 'left', level: swapLevel(flows?.swappingIn) }}
-          frame={frame}
-        />
-        <Place label={swapLabel(memory?.swap ?? null)} note={diskFree} />
-      </Box>
-      <WaitLine label="waiting for disk" history={monitor.diskWaitHistory} scale={DISK_WAIT_SCALE} level={swapLevel(flows?.swappingIn)} />
+      {ROWS.map(row => (
+        <Text key={row} wrap="truncate">
+          {inlet(row)}
+          <BoxLine row={row} title="CPU" width={CPU_WIDTH} level={assessment.cpu} lines={cpuLines} />
+          {' '.repeat(BOX_GAP)}
+          <BoxLine row={row} title="Memory" width={MEMORY_WIDTH} level={assessment.memory} lines={memoryLines} />
+          {pipes(row)}
+          <BoxLine row={row} title="Swap" width={SWAP_WIDTH} level={assessment.swap.level} lines={swapLines} />
+        </Text>
+      ))}
     </Box>
   )
 }

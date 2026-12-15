@@ -129,21 +129,20 @@ const readPageSize = () => {
 
 const readMemoryCounters = async () => {
   const [vmstat, size] = await Promise.all([readOrNull('/proc/vmstat'), readPageSize()])
-  const swap = vmstat && size ? parseVmstatSwap(vmstat, size) : null
-  return swap ? { compressedBytes: null, compressions: null, decompressions: null, ...swap } : null
+  return vmstat && size ? parseVmstatSwap(vmstat, size) : null
 }
 
 const readMemoryUsage = async () => {
   const [meminfo, counters] = await Promise.all([readOrNull('/proc/meminfo'), readMemoryCounters()])
   const memory = (meminfo ? parseMeminfo(meminfo) : null) ?? { usedBytes: null, totalBytes: os.totalmem() }
-  return { ...memory, swap: meminfo ? parseMeminfoSwap(meminfo) : null, counters }
+  return { ...memory, compressedBytes: null, swap: meminfo ? parseMeminfoSwap(meminfo) : null, counters, pressure: null }
 }
 
 // procs_running includes whyslow itself while it reads the file
 const readRunQueue = async () => {
   const stat = await readOrNull('/proc/stat')
   const running = stat ? parseProcsRunning(stat) : null
-  return running === null ? (os.loadavg()[0] ?? 0) : Math.max(0, running - 1)
+  return running === null ? null : Math.max(0, running - 1)
 }
 
 const configHome = () => process.env.XDG_CONFIG_HOME ?? path.join(os.homedir(), '.config')

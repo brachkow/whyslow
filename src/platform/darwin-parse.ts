@@ -1,7 +1,7 @@
 import path from 'node:path'
 
 import type { ProcessInfo } from '../types'
-import type { MemoryCounters } from './types'
+import type { MemoryCounters, MemoryPressure } from './types'
 
 // Handles ps `etime` ([[dd-]hh:]mm:ss) and `time` (mmm:ss.cc or [dd-]hh:mm:ss.cc)
 export const parseDuration = (value: string): number => {
@@ -148,7 +148,7 @@ export const parseVmStatUsedBytes = (output: string): number | null => {
 const SWAP_USED = /used = ([\d.]+)([GKM])/
 const UNIT_BYTES: Record<string, number> = { K: 1024, M: 1024 ** 2, G: 1024 ** 3 }
 
-// `sysctl -n vm.swapusage`: "total = 11264.00M  used = 9893.12M  free = 1370.88M  (encrypted)"
+// `sysctl vm.swapusage`: "vm.swapusage: total = 11264.00M  used = 9893.12M  free = 1370.88M  (encrypted)"
 // Only `used` matters: macOS adds swap files as needed, so `total` is the current file size, not a limit
 export const parseSwapUsedBytes = (output: string): number | null => {
   const [, amount, unit] = SWAP_USED.exec(output) ?? []
@@ -156,22 +156,25 @@ export const parseSwapUsedBytes = (output: string): number | null => {
   return amount && multiplier ? Math.round(Number(amount) * multiplier) : null
 }
 
-// Swap files hold compressed memory, so swap-ins return to the compressor and swap-outs leave it
-export const parseVmStatCounters = (output: string): MemoryCounters | null => {
+export const parseVmStatCompressedBytes = (output: string): number | null => {
   const { pageSize, pages } = parseVmStat(output)
   const occupied = pages.get('Pages occupied by compressor')
-  const compressions = pages.get('Compressions')
-  const decompressions = pages.get('Decompressions')
+  return pageSize && occupied !== undefined ? occupied * pageSize : null
+}
+
+export const parseVmStatCounters = (output: string): MemoryCounters | null => {
+  const { pageSize, pages } = parseVmStat(output)
   const swapIns = pages.get('Swapins')
   const swapOuts = pages.get('Swapouts')
-  if (!pageSize || occupied === undefined || compressions === undefined || decompressions === undefined || swapIns === undefined || swapOuts === undefined) {
+  if (!pageSize || swapIns === undefined || swapOuts === undefined) {
     return null
   }
-  return {
-    compressedBytes: occupied * pageSize,
-    compressions: compressions * pageSize,
-    decompressions: decompressions * pageSize,
-    swapIns: swapIns * pageSize,
-    swapOuts: swapOuts * pageSize,
-  }
+  return { swapIns: swapIns * pageSize, swapOuts: swapOuts * pageSize }
 }
+
+const PRESSURE_LEVEL = /kern\.memorystatus_vm_pressure_level: (\d+)/
+// The kernel's own levels, the same ones behind Activity Monitor's memory pressure colors
+const PRESSURE_LEVELS: Record<string, MemoryPressure> = { 1: 'normal', 2: 'warning', 4: 'critical' }
+
+export const parsePressureLevel = (output: string): MemoryPressure | null =>
+  PRESSURE_LEVELS[PRESSURE_LEVEL.exec(output)?.[1] ?? ''] ?? null
