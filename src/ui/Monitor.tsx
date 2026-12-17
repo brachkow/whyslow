@@ -10,16 +10,14 @@ import type { Monitor as MonitorState } from './use-monitor'
 export const MONITOR_ROWS = 4
 
 const FRAME_MS = 150
-// A diagram of boxes joined by pipes. The widths add up to an 80-column terminal
-const INLET_WIDTH = 10
-const CPU_WIDTH = 19
+// A diagram of boxes joined by pipes, compact and flush left. Each box is as wide as its longest text needs
+const CPU_WIDTH = 24
 const BOX_GAP = 1
 const MEMORY_WIDTH = 19
-const PIPE_WIDTH = 17
+const PIPE_WIDTH = 8
 const SWAP_WIDTH = 14
-const INLET_LABEL_WIDTH = 5
-// Share of the whole machine at which work flowing into the CPU counts as busy or heavy
-const CPU_FLOW = { busy: 0.1, heavy: 0.6 }
+// Waiting threads drawn as dots before the count
+const MAX_QUEUE_DOTS = 8
 
 // Green is fine, yellow is tight, red means something waits
 const STATE_COLORS: Record<Level, string> = { quiet: 'green', busy: 'yellow', heavy: 'red' }
@@ -87,11 +85,10 @@ type MonitorProps = { monitor: MonitorState, assessment: Assessment, cores: numb
 export const Monitor = ({ monitor, assessment, cores }: MonitorProps) => {
   const { cpu, memory, flows } = monitor
   const busy = (cpu?.apps ?? 0) + (cpu?.system ?? 0)
-  const workLevel = levelOf(busy, CPU_FLOW)
   const outLevel = levelOf(flows?.swappingOut ?? 0, FLOW_THRESHOLDS.swap)
   const inLevel = swapInLevel(flows?.swappingIn ?? 0)
   // Quiet pipes are empty, so the frame timer only runs while something moves
-  const moving = [workLevel, outLevel, inLevel].some(level => level !== 'quiet')
+  const moving = outLevel !== 'quiet' || inLevel !== 'quiet'
   const [frame, setFrame] = useState(0)
 
   useEffect(() => {
@@ -102,11 +99,17 @@ export const Monitor = ({ monitor, assessment, cores }: MonitorProps) => {
     return () => clearInterval(timer)
   }, [moving])
 
+  const waiting = monitor.waitingForCore
+  // Threads that found no free core line up inside the CPU box, one dot each
+  const waitText = waitingThreads(waiting)
+  // The words say the exact count, so the dots give way to them in a narrow box
+  const queueRoom = Math.max(0, CPU_WIDTH - 4 - waitText.length - 1)
+  const queueDots = queue(waiting, Math.min(waiting, MAX_QUEUE_DOTS, queueRoom))
   const percent = `${Math.round(busy * 100)}%`
   const withBars = `${percent.padEnd(4)} ${sparkline(cpu?.cores ?? [], 1)}`
   const cpuLines: [Content, Content] = [
     { text: withBars.length <= CPU_WIDTH - 4 ? withBars : `${percent} of ${cores} cores` },
-    { text: waitingThreads(monitor.waitingForCore), color: assessment.cpu === 'quiet' ? undefined : STATE_COLORS[assessment.cpu], dim: assessment.cpu === 'quiet' },
+    { text: `${queueDots} ${waitText}`.trimStart(), color: assessment.cpu === 'quiet' ? undefined : STATE_COLORS[assessment.cpu], dim: assessment.cpu === 'quiet' },
   ]
   const used = memory?.usedBytes ?? null
   const compressed = memory?.compressedBytes ?? null
@@ -119,44 +122,18 @@ export const Monitor = ({ monitor, assessment, cores }: MonitorProps) => {
     { text: monitor.diskFreeBytes === null ? '' : `${memoryText(monitor.diskFreeBytes)} free`, dim: true },
   ]
 
-  const waiting = monitor.waitingForCore
-  const inletStream = INLET_WIDTH - INLET_LABEL_WIDTH
-  // Work streams into the CPU on the first line; threads that found no free core line up on the second
-  const inlet = (row: Row) => ({
-    0: () => ' '.repeat(INLET_WIDTH),
-    1: () => (
-      <Text>
-        <Text dimColor>{'work'.padEnd(INLET_LABEL_WIDTH)}</Text>
-        <Text color={FLOW_COLORS[workLevel]} dimColor={workLevel === 'quiet'}>{stream(inletStream, 'right', workLevel, frame)}</Text>
-      </Text>
-    ),
-    2: () => (waiting > 0
-      ? (
-          <Text>
-            <Text dimColor>{'wait'.padEnd(INLET_LABEL_WIDTH)}</Text>
-            <Text color={WAIT_COLORS[assessment.cpu]}>{`${queue(waiting, inletStream - 1)}▶`}</Text>
-          </Text>
-        )
-      : ' '.repeat(INLET_WIDTH)),
-    3: () => ' '.repeat(INLET_WIDTH),
-  }[row]())
-
-  const pipeLabel = (label: string, level: Level, colors: Record<Level, string>) => (
-    <Text color={colors[level]} dimColor={level === 'quiet'}>{` ${label} ${level}`.padEnd(PIPE_WIDTH)}</Text>
-  )
   // Memory leaves for disk through the top pipe and comes back through the bottom one
   const pipes = (row: Row) => ({
-    0: () => pipeLabel('to disk', outLevel, FLOW_COLORS),
+    0: () => ' '.repeat(PIPE_WIDTH),
     1: () => <Text color={FLOW_COLORS[outLevel]} dimColor={outLevel === 'quiet'}>{stream(PIPE_WIDTH, 'right', outLevel, frame)}</Text>,
     2: () => <Text color={WAIT_COLORS[inLevel]} dimColor={inLevel === 'quiet'}>{stream(PIPE_WIDTH, 'left', inLevel, frame)}</Text>,
-    3: () => pipeLabel('from disk', inLevel, WAIT_COLORS),
+    3: () => ' '.repeat(PIPE_WIDTH),
   }[row]())
 
   return (
     <Box flexDirection="column" flexShrink={0}>
       {ROWS.map(row => (
         <Text key={row} wrap="truncate">
-          {inlet(row)}
           <BoxLine row={row} title="CPU" width={CPU_WIDTH} level={assessment.cpu} lines={cpuLines} />
           {' '.repeat(BOX_GAP)}
           <BoxLine row={row} title="Memory" width={MEMORY_WIDTH} level={assessment.memory} lines={memoryLines} />
