@@ -1,17 +1,17 @@
 # whyslow
 
-Answers what runs on your computer and why, on macOS and Linux. Processes are grouped by who is responsible for them, with a one-line explanation for each group, and you can kill a whole group or a single process.
+Answers what runs on your computer and why, on macOS and Linux. Processes are grouped by who is responsible for them, with a one-line explanation for each group, and you can kill a whole group or a single process. A strip at the top shows live whether the machine is slow right now, and why.
+
+Written in Go with [Bubble Tea](https://charm.land/bubbletea), Lip Gloss and Bubbles.
 
 ## Setup
 
 ```sh
-mise install
-pnpm i
-pnpm build
-pnpm add -g .       # makes `whyslow` available globally
+mise install                 # brings Go and golangci-lint
+mise run install             # builds `whyslow` into ~/.local/bin
 ```
 
-The global install links to this folder, so run `pnpm build` after changing the code. `pnpm dev` runs the source directly via tsx
+`go build -o bin/whyslow .` builds into the repository instead, and `go run .` runs from source
 
 ## Usage
 
@@ -20,7 +20,13 @@ whyslow                          # interactive view
 whyslow list [--all] [--json]    # print what runs and why
 ```
 
-Keys in the interactive view: `↑↓`/`jk` or the mouse wheel move, Enter or a click expands or collapses a group, `/` searches (Enter keeps the filter, Esc clears it), `x` kills the selected group or process with its children (`y` SIGTERM, `f` SIGKILL), `a` shows quiet groups, `s` cycles the sort between CPU, memory and runtime, `r` refreshes, `q` quits. whyslow never kills itself. On a zombie, `x` first asks its parent to collect it and only offers to stop the parent if it ignores that
+Keys in the interactive view: `↑↓`/`jk` or the mouse wheel move, `shift+↑↓` selects several rows, Enter or a click expands or collapses a group, `/` searches (Enter keeps the filter, Esc clears it), `x` kills the selection with its children, `a` shows quiet groups, `s` cycles the sort between CPU, memory and runtime, `r` refreshes, `?` shows all keys, `q` quits.
+
+An expanded group shows its processes as a tree, children under the process that started them. `x` opens a dialog that names what it will stop: `y` sends SIGTERM, `f` sends SIGKILL, any other key cancels. whyslow never kills itself. On a zombie, `x` first asks its parent to collect it and only offers to stop the parent if it ignores that
+
+## Live monitor
+
+The header gives a verdict: "Running fine", "Tight" or "Slow", with the reason. Below it a diagram shows the CPU with one bar per core and the threads waiting for a core, memory with its compressed part, and swap with the free disk space. Dots move through the pipes between memory and swap while memory is written to disk or read back
 
 ## Sections
 
@@ -48,11 +54,12 @@ Everything is read from `/proc`, so no `ps`, `lsof` or `ss` is needed. Ports and
 ## Development
 
 ```sh
-pnpm test
-pnpm lint
-pnpm typecheck
-pnpm test:linux     # the test suite inside a Linux container
-pnpm start:linux    # the interactive view inside a Linux container, next to a sample project and a leftover
+go test ./...
+golangci-lint run ./...
+GOOS=linux golangci-lint run ./...                                        # the Linux-only files
+docker compose -f test/linux/compose.yaml run --build --rm -T test        # the test suite on Linux
+docker compose -f test/linux/compose.yaml run --build --rm linux          # `list` on Linux, next to a sample project and a leftover
+docker compose -f test/linux/compose.yaml run --build --rm linux whyslow  # the interactive view on Linux
 ```
 
-OS-specific code lives in `src/platform`: `darwin.ts` and `linux.ts` implement the same `Platform` interface
+OS-specific code lives in `internal/platform`: `darwin.go` and `linux.go` implement the same `Platform` interface

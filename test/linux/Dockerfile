@@ -1,16 +1,29 @@
-FROM node:26-bookworm-slim
+FROM golang:1.27-bookworm AS build
 
-RUN npm install --global pnpm@12.6.0
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
 
-# The image's regular user, so the "your processes" logic applies like on a desktop
-USER node
-WORKDIR /home/node/whyslow
+COPY main.go ./
+COPY internal ./internal
+RUN go build -o /whyslow .
 
-COPY --chown=node package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-RUN pnpm install --frozen-lockfile
+# The test suite: `docker compose -f test/linux/compose.yaml run --build --rm -T test`
+FROM build AS test
+CMD ["go", "test", "./..."]
 
-COPY --chown=node . .
-RUN pnpm build
+FROM debian:bookworm-slim AS run
 
-ENTRYPOINT ["test/linux/scenario.sh"]
-CMD ["node", "dist/cli.js", "list"]
+# python3 is the dev server that scenario.sh starts
+RUN apt-get update && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/*
+
+# A regular user, so the "your processes" logic applies like on a desktop
+RUN useradd --create-home dev
+USER dev
+WORKDIR /home/dev
+
+COPY --chown=dev test/linux/scenario.sh scenario.sh
+COPY --from=build /whyslow /usr/local/bin/whyslow
+
+ENTRYPOINT ["./scenario.sh"]
+CMD ["whyslow", "list"]

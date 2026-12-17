@@ -1,3 +1,7 @@
 [tools]
-node = "26.10.0"
-pnpm = "12.6.0"
+go = "1.27.5"
+golangci-lint = "2.16.0"
+
+[tasks.install]
+description = "Build whyslow and install it into ~/.local/bin, which is on the PATH everywhere"
+run = "GOBIN=$HOME/.local/bin go install ."
