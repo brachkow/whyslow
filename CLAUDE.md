@@ -12,7 +12,7 @@ Tools come from `mise.toml` (go, golangci-lint). Use that Go (`mise which go`): 
 go run .                                  # run the interactive view from source
 go run . list --all                       # non-interactive output, quickest way to inspect classification
 go build -o bin/whyslow .                 # `bin/` is ignored by git
-mise run install                          # installs the global `whyslow` into ~/.local/bin (plain `go install` lands in mise's Go folder, off the PATH elsewhere)
+mise run install                          # installs the global `whyslow` into ~/.local/bin (plain `go install` lands in mise's Go folder, which comes first on the PATH inside this project and shadows the installed copy with a stale one)
 go test ./...
 go test ./internal/origin -run TestBuildGroups   # single package / test name
 golangci-lint run ./...                   # and again with GOOS=linux for the Linux-only files

@@ -673,9 +673,28 @@ func (m *Model) handleClick(mouse tea.Mouse) {
 		m.selectRow(clicked, true, current)
 		return
 	}
+	if port, hit := portAt(m.portsOf(clicked), mouse.X); hit {
+		m.openPort(port)
+		return
+	}
 	if clicked.kind == groupRow {
 		m.toggleGroup(clicked.group)
 		return
 	}
 	m.selectRow(clicked, false, current)
+}
+
+func (m *Model) portsOf(entry row) []int {
+	if entry.kind == processRow {
+		return m.snapshot.Ports[entry.process.PID]
+	}
+	return entry.group.Ports
+}
+
+func (m *Model) openPort(port int) {
+	if err := openURL(portURL(port)); err != nil {
+		m.message = fmt.Sprintf("Could not open :%d, %v", port, err)
+		return
+	}
+	m.message = fmt.Sprintf("Opened %s", portURL(port))
 }

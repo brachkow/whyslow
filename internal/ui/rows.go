@@ -53,7 +53,7 @@ func portSpans(ports []int, width int) []span {
 		if index > 0 {
 			spans = append(spans, span{" ", plain})
 		}
-		spans = append(spans, span{fmt.Sprintf(":%d", port), link.Hyperlink(fmt.Sprintf("http://localhost:%d", port))})
+		spans = append(spans, span{fmt.Sprintf(":%d", port), link.Hyperlink(portURL(port))})
 	}
 	if hidden > 0 {
 		separator := ""
