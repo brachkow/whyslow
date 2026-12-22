@@ -105,11 +105,13 @@ type Model struct {
 	anchorKey  string
 	confirming *killTarget
 	message    string
-	search     textinput.Model
-	searching  bool
-	spinner    spinner.Model
-	help       help.Model
-	showHelp   bool
+	// When the process list was last taken, shown in the header because it only refreshes on `r`
+	updatedAt time.Time
+	search    textinput.Model
+	searching bool
+	spinner   spinner.Model
+	help      help.Model
+	showHelp  bool
 
 	// Derived from the snapshot and the inputs above, rebuilt whenever those change
 	matches search.Matches
@@ -463,6 +465,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.err = ""
 		m.snapshot = msg.snapshot
+		m.updatedAt = time.Now()
 		m.byPid = make(map[int]*proc.Analyzed, len(m.snapshot.Processes))
 		for index := range m.snapshot.Processes {
 			m.byPid[m.snapshot.Processes[index].PID] = &m.snapshot.Processes[index]

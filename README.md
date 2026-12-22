@@ -26,11 +26,11 @@ An expanded group shows its processes as a tree, children under the process that
 
 ## Live monitor
 
-The header gives a verdict: "Running fine", "Tight" or "Slow", with the reason. Below it a diagram shows the CPU with one bar per core and the threads waiting for a core, memory with its compressed part, and swap with the free disk space. Dots move through the pipes between memory and swap while memory is written to disk or read back
+A diagram at the top shows the CPU with one bar per core and the threads waiting for a core, memory with its compressed part, and swap with the free disk space. Dots move through the pipes between memory and swap while memory is written to disk or read back
 
 ## Sections
 
-- **Leftovers** — orphaned, stale or suspended processes, with the command they ran and where
+- **Suspected leftovers** — orphaned, stale or suspended processes, with the command they ran and where
 - **Your projects** — processes working inside a repository (found via `.git` or a package manifest), with the commands running there, who started them (terminal, IDE, multiplexer) and listening ports
 - **Apps** — everything that belongs to an app, including helpers and child processes. On macOS that is an `.app` bundle (iOS Simulator devices are grouped together), on Linux the systemd scope a desktop environment starts each app in, named from its `.desktop` file, or a Snap
 - **Background agents** — services that didn't ship with the OS: LaunchAgents/LaunchDaemons matched to their plist on macOS, systemd services and user services with units in `/etc` or your home on Linux, Docker containers, plus self-daemonized processes and system-wide helpers

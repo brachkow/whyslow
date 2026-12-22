@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -79,7 +80,7 @@ func TestRenderShowsTheSelectedGroup(t *testing.T) {
 
 	screen := ansi.Strip(model.render())
 
-	for _, expected := range []string{"Leftovers (3)", "▸ server-0 with a title long…", "1 process · CPU 12.5% · 300M · up 1h6m · listening on :3000", "server-0 with a title longer than its column · Leftovers · ~/Projects/example", "orphan its parent exited · stale orphaned, alive for 1h6m", "q quit"} {
+	for _, expected := range []string{"Suspected leftovers (3)", "▸ server-0 with a title long…", "1 process · CPU 12.5% · 300M · up 1h6m · listening on :3000", "server-0 with a title longer than its column · Suspected leftovers · ~/Projects/example", "orphan its parent exited · stale orphaned, alive for 1h6m", "q quit"} {
 		if !strings.Contains(screen, expected) {
 			t.Errorf("screen lacks %q:\n%s", expected, screen)
 		}
@@ -111,7 +112,7 @@ func TestSearchFiltersGroupsWhileTyping(t *testing.T) {
 	}
 	screen := ansi.Strip(model.render())
 
-	if !strings.Contains(screen, "Leftovers (1)") || !strings.Contains(screen, "server-11") || strings.Contains(screen, "server-10") {
+	if !strings.Contains(screen, "Suspected leftovers (1)") || !strings.Contains(screen, "server-11") || strings.Contains(screen, "server-10") {
 		t.Errorf("search did not narrow the list to one group:\n%s", screen)
 	}
 	if !strings.Contains(screen, "1 groups · enter apply · esc clear") {
@@ -192,5 +193,27 @@ func TestDialogsKeepTheScreenSize(t *testing.T) {
 				t.Errorf("width %d: line %d is %d wide", width, index, ansi.StringWidth(line))
 			}
 		}
+	}
+}
+
+func TestUpdatedText(t *testing.T) {
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	cases := []struct {
+		name      string
+		updatedAt time.Time
+		want      string
+	}{
+		{"not taken yet", time.Time{}, "loading"},
+		{"under a second", now.Add(-400 * time.Millisecond), "updated just now"},
+		{"seconds", now.Add(-42 * time.Second), "updated 42s ago"},
+		{"minutes", now.Add(-3*time.Minute - 5*time.Second), "updated 3m ago"},
+		{"hours", now.Add(-2*time.Hour - 7*time.Minute), "updated 2h7m ago"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := updatedText(c.updatedAt, now); got != c.want {
+				t.Errorf("got %q, want %q", got, c.want)
+			}
+		})
 	}
 }

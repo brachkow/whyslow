@@ -412,7 +412,7 @@ func BuildGroups(input Input) []proc.Group {
 var SectionOrder = []proc.Section{proc.Leftovers, proc.Projects, proc.Apps, proc.Background, proc.System, proc.Other}
 
 var sectionTitles = map[proc.Section]string{
-	proc.Leftovers:  "Leftovers",
+	proc.Leftovers:  "Suspected leftovers",
 	proc.Projects:   "Your projects",
 	proc.Apps:       "Apps",
 	proc.Background: "Background agents",

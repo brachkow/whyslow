@@ -3,9 +3,11 @@ package ui
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/brachkow/whyslow/internal/format"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -32,7 +34,7 @@ func (m *Model) render() string {
 	current := m.selection()
 	assessment := m.assessment()
 
-	lines := []string{m.renderHeader(renderVerdict(assessment.Verdict))}
+	lines := []string{m.renderHeader()}
 	lines = append(lines, renderMonitor(m.monitor, assessment, m.cores, m.frame)...)
 	if m.err != "" {
 		lines = append(lines, red.Render(m.err))
@@ -53,15 +55,12 @@ func (m *Model) render() string {
 	return screen
 }
 
-// The name on the left, the sort order on the right, and the verdict in the room between them
-func (m *Model) renderHeader(verdict string) string {
+// The name on the left, the sort order on the right
+func (m *Model) renderHeader() string {
 	left := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Cyan).Render("whyslow") + "  "
 	right := "  " + dim.Render("sort: "+string(m.sort))
-	if m.loading {
-		right += "  " + m.spinner.View() + yellow.Render(" refreshing")
-	}
 	room := max(0, m.width-ansi.StringWidth(left)-ansi.StringWidth(right))
-	return left + padEnd(clip(verdict, room), room) + right
+	return left + strings.Repeat(" ", room) + right
 }
 
 // Always exactly as many lines as the list is high, so the panes below stay in place
@@ -130,7 +129,14 @@ func (m *Model) renderFooter(current selection) string {
 		return m.search.View() + dim.Render(fmt.Sprintf("  %d groups · enter apply · esc clear", len(m.matches)))
 	}
 
-	footer := ""
+	// The list only refreshes on `r`, so its age leads the status bar, next to the key that refreshes it
+	refresh := keys.Refresh.Help()
+	age := dim.Render(updatedText(m.updatedAt, time.Now()))
+	if m.loading {
+		age = m.spinner.View() + yellow.Render(" refreshing")
+	}
+	footer := age + dim.Render(" · ") +
+		m.help.Styles.ShortKey.Render(refresh.Key) + " " + m.help.Styles.ShortDesc.Render(refresh.Desc) + dim.Render(" · ")
 	if query := m.search.Value(); query != "" {
 		footer += cyan.Render("/"+query+" ") + dim.Render(fmt.Sprintf("%d groups, esc clears · ", len(m.matches)))
 	}
@@ -143,4 +149,15 @@ func (m *Model) renderFooter(current selection) string {
 	// The help shortens itself to the room that is left
 	m.help.SetWidth(max(0, m.width-ansi.StringWidth(footer)))
 	return footer + m.help.ShortHelpView(keys.ShortHelp())
+}
+
+func updatedText(updatedAt, now time.Time) string {
+	if updatedAt.IsZero() {
+		return "loading"
+	}
+	age := now.Sub(updatedAt).Seconds()
+	if age < 1 {
+		return "updated just now"
+	}
+	return "updated " + format.Duration(age) + " ago"
 }

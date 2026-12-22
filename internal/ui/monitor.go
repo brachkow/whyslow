@@ -17,11 +17,14 @@ const (
 	monitorRows = 4
 
 	// A diagram of boxes joined by pipes, compact and flush left. Each box is as wide as its longest text needs
-	cpuBoxWidth    = 24
+	cpuBoxWidth = 24
+	// The CPU box grows to fit one bar per core up to this width, so 12 cores still fit 80 columns
+	cpuBoxMaxWidth = 32
 	boxGap         = 1
 	memoryBoxWidth = 19
-	pipeWidth      = 8
-	swapBoxWidth   = 14
+	// Long enough for a moving dot to show its direction with the busy gap of 4
+	pipeWidth    = 5
+	swapBoxWidth = 14
 	// Waiting threads drawn as dots before the count
 	maxQueueDots = 8
 )
@@ -58,14 +61,6 @@ func (m monitorState) swapLevels() (out, in flow.Level) {
 
 func memoryText(bytes int64) string {
 	return format.Memory(float64(bytes) / 1024)
-}
-
-func renderVerdict(verdict flow.Issue) string {
-	dot := lipgloss.NewStyle().Foreground(stateColors[verdict.Level]).Render("● ")
-	if verdict.Level == flow.Quiet {
-		return dot + verdict.Text
-	}
-	return dot + lipgloss.NewStyle().Bold(true).Foreground(stateColors[verdict.Level]).Render(verdict.Text)
 }
 
 type boxContent struct {
@@ -114,13 +109,14 @@ func swapText(swap *platform.SwapUsage) string {
 var loadRamp = lipgloss.Blend1D(8, lipgloss.Color("#3fb950"), lipgloss.Color("#d29922"), lipgloss.Color("#f85149"))
 
 // One bar per core, as high and as warm as the core is busy
+// A space between bars keeps neighbouring cores apart, since a bar fills its whole cell
 func coreBars(cores []float64) string {
-	var bars strings.Builder
+	bars := make([]string, 0, len(cores))
 	for _, share := range cores {
 		step := min(len(loadRamp)-1, max(0, int(share*float64(len(loadRamp)))))
-		bars.WriteString(lipgloss.NewStyle().Foreground(loadRamp[step]).Render(flow.Sparkline([]float64{share}, 1)))
+		bars = append(bars, lipgloss.NewStyle().Foreground(loadRamp[step]).Render(flow.Sparkline([]float64{share}, 1)))
 	}
-	return bars.String()
+	return strings.Join(bars, " ")
 }
 
 func cpuBox(monitor monitorState, level flow.Level, cores int) box {
@@ -130,22 +126,23 @@ func cpuBox(monitor monitorState, level flow.Level, cores int) box {
 	}
 	percent := fmt.Sprintf("%.0f%%", busy*100)
 	usage := padEnd(percent, 4) + " " + coreBars(perCore)
-	if ansi.StringWidth(usage) > cpuBoxWidth-4 {
+	if ansi.StringWidth(usage) > cpuBoxMaxWidth-4 {
 		usage = fmt.Sprintf("%s of %d cores", percent, cores)
 	}
+	width := max(cpuBoxWidth, ansi.StringWidth(usage)+4)
 
 	// Threads that found no free core line up inside the box, one dot each.
 	// The words say the exact count, so the dots give way to them in a narrow box
 	waiting := monitor.waitingForCore
 	waitText := flow.WaitingThreads(waiting)
-	queueRoom := max(0, cpuBoxWidth-4-len(waitText)-1)
+	queueRoom := max(0, width-4-len(waitText)-1)
 	queueDots := flow.Queue(waiting, min(waiting, maxQueueDots, queueRoom))
 	waitStyle := dim
 	if level != flow.Quiet {
 		waitStyle = lipgloss.NewStyle().Foreground(stateColors[level])
 	}
 
-	return box{title: "CPU", width: cpuBoxWidth, level: level, lines: [2]boxContent{
+	return box{title: "CPU", width: width, level: level, lines: [2]boxContent{
 		{usage, plain},
 		{strings.TrimLeft(queueDots+" "+waitText, " "), waitStyle},
 	}}
