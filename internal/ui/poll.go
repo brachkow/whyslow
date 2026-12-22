@@ -101,7 +101,7 @@ func (m *Model) applySample(current sample) {
 
 	m.monitor = monitorState{
 		cpu:            &rates,
-		waitingForCore: max(0, flow.SustainedQueue(m.recentQueues)-m.cores),
+		waitingForCore: flow.WaitingForCore(flow.SustainedQueue(m.recentQueues), m.cores, rates.Apps+rates.System),
 		memory:         &current.memory,
 		flows:          flows,
 		diskFree:       current.diskFree,

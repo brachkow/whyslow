@@ -101,6 +101,20 @@ func SustainedQueue(recentReadings []int) int {
 	return slices.Min(recentReadings)
 }
 
+// SaturatedShare is how busy the whole CPU has to be before threads count as waiting for a core
+const SaturatedShare = 0.9
+
+// WaitingForCore returns the threads that are ready but find no free core.
+// A thread can only wait while every core is busy, so with idle time in the last second nothing waits.
+// On macOS the queue comes from a kernel sample up to 5 seconds old, and after a burst ends it still shows
+// the burst while the CPU has already calmed down
+func WaitingForCore(queue, cores int, busy float64) int {
+	if busy < SaturatedShare {
+		return 0
+	}
+	return max(0, queue-cores)
+}
+
 // RecentAverage covers the last `count` values.
 // The verdict uses a few seconds of swap-ins, so its wording does not flip every second around a threshold
 func RecentAverage(values []float64, count int) float64 {

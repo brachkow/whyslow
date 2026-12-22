@@ -545,3 +545,27 @@ func TestQueue(t *testing.T) {
 		})
 	}
 }
+
+func TestWaitingForCore(t *testing.T) {
+	tests := []struct {
+		name  string
+		queue int
+		cores int
+		busy  float64
+		want  int
+	}{
+		{"stale queue after a burst, CPU calm", 69, 8, 0.58, 0},
+		{"just below saturation", 69, 8, 0.89, 0},
+		{"saturated", 69, 8, 0.9, 61},
+		{"fully busy", 20, 8, 1, 12},
+		{"fully busy, fewer threads than cores", 5, 8, 1, 0},
+		{"fully busy, exactly one thread per core", 8, 8, 1, 0},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := flow.WaitingForCore(test.queue, test.cores, test.busy); got != test.want {
+				t.Errorf("WaitingForCore(%d, %d, %v) = %d, want %d", test.queue, test.cores, test.busy, got, test.want)
+			}
+		})
+	}
+}

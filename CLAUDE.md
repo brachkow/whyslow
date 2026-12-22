@@ -47,6 +47,7 @@ One snapshot flows through these layers, one package each under `internal/`. `pr
 - macOS `ps` `comm` is the full executable path (may contain spaces), Linux `comm` is 15 chars; `proc.Info.Command`/`Name` normalize this.
 - macOS has no live run queue figure. `platform/darwin_load.go` recovers it from the change between two load average readings (the kernel folds an integer thread count into the average every 5 seconds). The plain load average lags about a minute in both directions, so never show it as "threads waiting".
 - A live run queue is spiky, so `poll.go` only counts threads as waiting when the queue stayed high for `sustainSec`.
+- On macOS that queue rests on a kernel sample up to 5 seconds old, so after a burst it lags behind the CPU. `flow.WaitingForCore` counts nothing as waiting unless the CPU was at least `SaturatedShare` busy over the last second.
 - Linux times in `/proc/<pid>/stat` are in USER_HZ (100) ticks; memory is read from `status` VmRSS because page size varies on arm64.
 
 ## Tooling notes
