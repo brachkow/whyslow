@@ -307,3 +307,12 @@ func TestParsePressureLevel(t *testing.T) {
 		})
 	}
 }
+
+func TestTTYName(t *testing.T) {
+	cases := map[string]string{"??": "??", "16/38": "ttys038", "16/1": "ttys001", "16/123": "ttys123", "0/0": "0/0"}
+	for device, want := range cases {
+		if got := platform.TTYName(device); got != want {
+			t.Errorf("TTYName(%q) = %q, want %q", device, got, want)
+		}
+	}
+}

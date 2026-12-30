@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"fmt"
 	"math"
 	"path"
 	"regexp"
@@ -29,7 +30,19 @@ func ParseDuration(value string) float64 {
 	return dayCount*86_400 + units[2]*3600 + units[1]*60 + units[0]
 }
 
-var StatFields = []string{"pid", "ppid", "pgid", "uid", "user", "%cpu", "rss", "etime", "time", "stat", "tty"}
+// `tdev` instead of `tty`: ps resolves `tty` names by scanning /dev on every run, which costs it about 150 ms of CPU.
+// Live mode runs ps every second, and whyslow only needs to know whether a process has a terminal
+var StatFields = []string{"pid", "ppid", "pgid", "uid", "user", "%cpu", "rss", "etime", "time", "stat", "tdev"}
+
+// Pseudo-terminals have major device number 16 on macOS, so "16/38" is ttys038. No terminal is "??" either way
+func TTYName(device string) string {
+	minor, isPseudo := strings.CutPrefix(device, "16/")
+	number, err := strconv.Atoi(minor)
+	if !isPseudo || err != nil {
+		return device
+	}
+	return fmt.Sprintf("ttys%03d", number)
+}
 
 // The first `count` whitespace-separated fields, and the rest of the line, which may contain spaces
 func splitFields(line string, count int) ([]string, string) {
@@ -99,7 +112,7 @@ func ParsePsOutput(statOutput, argsOutput string) []proc.Info {
 			ElapsedSec:   ParseDuration(fields[7]),
 			CPUTimeSec:   ParseDuration(fields[8]),
 			Stat:         fields[9],
-			TTY:          fields[10],
+			TTY:          TTYName(fields[10]),
 			Command:      command,
 			Name:         path.Base(command),
 			Args:         args,
