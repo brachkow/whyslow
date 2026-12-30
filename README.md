@@ -20,7 +20,7 @@ whyslow                          # interactive view
 whyslow list [--all] [--json]    # print what runs and why
 ```
 
-Keys in the interactive view: `↑↓`/`jk` or the mouse wheel move, `shift+↑↓` selects several rows, Enter or a click expands or collapses a group, `/` searches (Enter keeps the filter, Esc clears it), `x` kills the selection with its children, `a` shows quiet groups, `s` cycles the sort between CPU, memory and runtime, `r` refreshes, `?` shows all keys, `q` quits.
+Keys in the interactive view: `↑↓`/`jk` or the mouse wheel move, `shift+↑↓` selects several rows, Enter or a click expands or collapses a group, `/` searches (Enter keeps the filter, Esc clears it), `x` kills the selection with its children, `a` shows quiet groups, `s` cycles the sort between CPU, memory and runtime, `r` refreshes the list, `R` turns live mode on or off (the list refreshes every second, together with the CPU box), `?` shows all keys, `q` quits.
 
 An expanded group shows its processes as a tree, children under the process that started them. `x` opens a dialog that names what it will stop: `y` sends SIGTERM, `f` sends SIGKILL, any other key cancels. whyslow never kills itself. On a zombie, `x` first asks its parent to collect it and only offers to stop the parent if it ignores that
 

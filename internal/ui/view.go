@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	input "charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/brachkow/whyslow/internal/format"
@@ -15,6 +16,7 @@ var (
 	cyan   = lipgloss.NewStyle().Foreground(lipgloss.Cyan)
 	yellow = lipgloss.NewStyle().Foreground(lipgloss.Yellow)
 	red    = lipgloss.NewStyle().Foreground(lipgloss.Red)
+	green  = lipgloss.NewStyle().Foreground(lipgloss.Green)
 )
 
 func (m *Model) View() tea.View {
@@ -129,14 +131,7 @@ func (m *Model) renderFooter(current selection) string {
 		return m.search.View() + dim.Render(fmt.Sprintf("  %d groups · enter apply · esc clear", len(m.matches)))
 	}
 
-	// The list only refreshes on `r`, so its age leads the status bar, next to the key that refreshes it
-	refresh := keys.Refresh.Help()
-	age := dim.Render(updatedText(m.updatedAt, time.Now()))
-	if m.loading {
-		age = m.spinner.View() + yellow.Render(" refreshing")
-	}
-	footer := age + dim.Render(" · ") +
-		m.help.Styles.ShortKey.Render(refresh.Key) + " " + m.help.Styles.ShortDesc.Render(refresh.Desc) + dim.Render(" · ")
+	footer := m.refreshStatus() + dim.Render(" · ")
 	if query := m.search.Value(); query != "" {
 		footer += cyan.Render("/"+query+" ") + dim.Render(fmt.Sprintf("%d groups, esc clears · ", len(m.matches)))
 	}
@@ -149,6 +144,22 @@ func (m *Model) renderFooter(current selection) string {
 	// The help shortens itself to the room that is left
 	m.help.SetWidth(max(0, m.width-ansi.StringWidth(footer)))
 	return footer + m.help.ShortHelpView(keys.ShortHelp())
+}
+
+// Outside live mode the list only refreshes on `r`, so its age leads the status bar, next to the keys that refresh it
+func (m *Model) refreshStatus() string {
+	hint := func(binding input.Binding, desc string) string {
+		return m.help.Styles.ShortKey.Render(binding.Help().Key) + " " + m.help.Styles.ShortDesc.Render(desc)
+	}
+	separator := m.help.Styles.ShortSeparator.Render(m.help.ShortSeparator)
+	if m.live != nil {
+		return green.Render("● live") + dim.Render(" · ") + hint(keys.Live, "stop live")
+	}
+	age := dim.Render(updatedText(m.updatedAt, time.Now()))
+	if m.loading {
+		age = m.spinner.View() + yellow.Render(" refreshing")
+	}
+	return age + dim.Render(" · ") + hint(keys.Refresh, "refresh") + separator + hint(keys.Live, "live")
 }
 
 func updatedText(updatedAt, now time.Time) string {

@@ -83,7 +83,24 @@ func (d *darwin) ReadRunQueue() (int, bool) {
 }
 
 // Other users' processes are not readable without root, so only ask for ours
-func (*darwin) ReadCwds([]proc.Info) map[int]string {
+// Live mode asks for a few new processes at a time, and lsof answers that much faster for a list of pids
+const cwdPidListLimit = 100
+
+func (*darwin) ReadCwds(processes []proc.Info) map[int]string {
+	if len(processes) <= cwdPidListLimit {
+		// Like the full read, only the user's own processes
+		pids := []string{}
+		for _, process := range processes {
+			if process.UID == os.Getuid() {
+				pids = append(pids, strconv.Itoa(process.PID))
+			}
+		}
+		if len(pids) == 0 {
+			return map[int]string{}
+		}
+		output, _ := run("lsof", "-a", "-d", "cwd", "-p", strings.Join(pids, ","), "-Fpn")
+		return ParseLsofCwd(output)
+	}
 	output, _ := run("lsof", "-a", "-d", "cwd", "-u", strconv.Itoa(os.Getuid()), "-Fpn")
 	return ParseLsofCwd(output)
 }

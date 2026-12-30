@@ -49,12 +49,16 @@ func sample(system platform.Platform, tracker *analyze.Tracker) ([]proc.Analyzed
 	}), nil
 }
 
-func group(system platform.Platform, processes []proc.Analyzed) Snapshot {
+func infosOf(processes []proc.Analyzed) []proc.Info {
 	infos := make([]proc.Info, 0, len(processes))
 	for _, process := range processes {
 		infos = append(infos, process.Info)
 	}
+	return infos
+}
 
+func group(system platform.Platform, processes []proc.Analyzed) Snapshot {
+	infos := infosOf(processes)
 	var cwds map[int]string
 	var ports map[int][]int
 	var services map[int]platform.ServiceInfo
@@ -63,7 +67,11 @@ func group(system platform.Platform, processes []proc.Analyzed) Snapshot {
 	wait.Go(func() { ports = system.ReadListeningPorts(infos) })
 	wait.Go(func() { services = system.ReadServices(infos, true) })
 	wait.Wait()
+	return build(system, processes, cwds, ports, services)
+}
 
+func build(system platform.Platform, processes []proc.Analyzed, cwds map[int]string, ports map[int][]int, services map[int]platform.ServiceInfo) Snapshot {
+	infos := infosOf(processes)
 	home, _ := os.UserHomeDir()
 	groups := origin.BuildGroups(origin.Input{
 		Processes:    processes,

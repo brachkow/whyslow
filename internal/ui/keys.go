@@ -12,6 +12,7 @@ type keyMap struct {
 	Quiet   key.Binding
 	Sort    key.Binding
 	Refresh key.Binding
+	Live    key.Binding
 	Help    key.Binding
 	Quit    key.Binding
 }
@@ -25,6 +26,7 @@ var keys = keyMap{
 	Quiet:   key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "quiet groups")),
 	Sort:    key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "sort")),
 	Refresh: key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "refresh")),
+	Live:    key.NewBinding(key.WithKeys("R"), key.WithHelp("R", "live")),
 	Help:    key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "help")),
 	Quit:    key.NewBinding(key.WithKeys("q", "esc"), key.WithHelp("q", "quit")),
 }
@@ -36,7 +38,7 @@ func (k keyMap) ShortHelp() []key.Binding {
 func (k keyMap) FullHelp() [][]key.Binding {
 	return [][]key.Binding{
 		{k.Move, k.Select, k.Expand, k.Search},
-		{k.Kill, k.Quiet, k.Sort, k.Refresh},
+		{k.Kill, k.Quiet, k.Sort, k.Refresh, k.Live},
 		{k.Help, k.Quit},
 	}
 }

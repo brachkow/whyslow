@@ -62,6 +62,14 @@ type killTarget struct {
 	prompt string
 }
 
+// A live snapshot, tagged with the live session that took it, so one from before the last toggle is dropped
+type liveMsg struct {
+	source   *snapshot.Live
+	snapshot snapshot.Snapshot
+	ready    bool
+	err      error
+}
+
 type snapshotMsg struct {
 	id       int
 	snapshot snapshot.Snapshot
@@ -107,6 +115,10 @@ type Model struct {
 	message    string
 	// When the process list was last taken, shown in the header because it only refreshes on `r`
 	updatedAt time.Time
+	// Live mode takes a snapshot on every tick of the monitor, like htop. Nil when off
+	live *snapshot.Live
+	// A live snapshot is on its way, so the next tick does not start another
+	liveBusy  bool
 	search    textinput.Model
 	searching bool
 	spinner   spinner.Model
@@ -152,7 +164,44 @@ func (m *Model) refresh() tea.Cmd {
 		taken, err := snapshot.Take(system)
 		return snapshotMsg{id: id, snapshot: taken, err: err}
 	}
+	if m.live != nil {
+		// The footer shows "live" instead of the spinner, so it needs no ticks
+		return take
+	}
 	return tea.Batch(take, m.spinner.Tick)
+}
+
+// Turning live mode on takes a first sample right away, so the next tick of the monitor already has CPU to compare
+func (m *Model) toggleLive() tea.Cmd {
+	if m.live != nil {
+		m.live, m.liveBusy = nil, false
+		return nil
+	}
+	m.live = snapshot.NewLive()
+	return m.liveStep()
+}
+
+func (m *Model) liveStep() tea.Cmd {
+	if m.live == nil || m.liveBusy {
+		return nil
+	}
+	m.liveBusy = true
+	source, system := m.live, m.system
+	return func() tea.Msg {
+		taken, ready, err := source.Next(system, time.Now())
+		return liveMsg{source: source, snapshot: taken, ready: ready, err: err}
+	}
+}
+
+func (m *Model) applySnapshot(taken snapshot.Snapshot) {
+	m.err = ""
+	m.snapshot = taken
+	m.updatedAt = time.Now()
+	m.byPid = make(map[int]*proc.Analyzed, len(m.snapshot.Processes))
+	for index := range m.snapshot.Processes {
+		m.byPid[m.snapshot.Processes[index].PID] = &m.snapshot.Processes[index]
+	}
+	m.rebuild()
 }
 
 // Groups matched through some of their processes open by default; toggling flips that
@@ -463,14 +512,21 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.err = msg.err.Error()
 			return m, nil
 		}
-		m.err = ""
-		m.snapshot = msg.snapshot
-		m.updatedAt = time.Now()
-		m.byPid = make(map[int]*proc.Analyzed, len(m.snapshot.Processes))
-		for index := range m.snapshot.Processes {
-			m.byPid[m.snapshot.Processes[index].PID] = &m.snapshot.Processes[index]
+		m.applySnapshot(msg.snapshot)
+		return m, nil
+
+	case liveMsg:
+		if msg.source != m.live {
+			return m, nil
 		}
-		m.rebuild()
+		m.liveBusy = false
+		if msg.err != nil {
+			m.err = msg.err.Error()
+			return m, nil
+		}
+		if msg.ready {
+			m.applySnapshot(msg.snapshot)
+		}
 		return m, nil
 
 	case primeMsg:
@@ -481,13 +537,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case sampleMsg:
 		m.applySample(sample(msg))
+		next := []tea.Cmd{poll(m.system), m.liveStep()}
 		out, in := m.monitor.swapLevels()
 		// Quiet pipes are empty, so the frame timer only runs while something moves
 		if (out != flow.Quiet || in != flow.Quiet) && !m.animating {
 			m.animating = true
-			return m, tea.Batch(poll(m.system), nextFrame())
+			next = append(next, nextFrame())
 		}
-		return m, poll(m.system)
+		return m, tea.Batch(next...)
 
 	case frameMsg:
 		out, in := m.monitor.swapLevels()
@@ -623,6 +680,8 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.showQuiet = !m.showQuiet
 	case input.Matches(msg, keys.Refresh):
 		return m.refresh()
+	case input.Matches(msg, keys.Live):
+		return m.toggleLive()
 	case input.Matches(msg, keys.Kill):
 		return m.startKill(current)
 	case input.Matches(msg, keys.Help):
