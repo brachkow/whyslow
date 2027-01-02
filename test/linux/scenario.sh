@@ -5,7 +5,7 @@ set -e
 # A project with a dev server listening on a port; this shell becomes whyslow on exec, so it stays its parent
 mkdir -p ~/site/.git
 cd ~/site
-node -e "require('node:http').createServer().listen(5173)" &
+python3 -m http.server 5173 > /dev/null 2>&1 &
 cd - > /dev/null
 
 # A leftover: its parent shell exits right away, so pid 1 adopts it
