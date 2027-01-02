@@ -59,6 +59,11 @@ func (m monitorState) swapLevels() (out, in flow.Level) {
 	return flow.LevelOf(m.flows.SwappingOut, flow.SwapThresholds), flow.SwapInLevel(m.flows.SwappingIn)
 }
 
+func (m monitorState) swapMoves() bool {
+	out, in := m.swapLevels()
+	return out != flow.Quiet || in != flow.Quiet
+}
+
 func memoryText(bytes int64) string {
 	return format.Memory(float64(bytes) / 1024)
 }

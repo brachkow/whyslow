@@ -9,9 +9,13 @@ import (
 )
 
 var (
-	plain = lipgloss.NewStyle()
-	dim   = lipgloss.NewStyle().Faint(true)
-	bold  = lipgloss.NewStyle().Bold(true)
+	plain  = lipgloss.NewStyle()
+	dim    = lipgloss.NewStyle().Faint(true)
+	bold   = lipgloss.NewStyle().Bold(true)
+	cyan   = lipgloss.NewStyle().Foreground(lipgloss.Cyan)
+	yellow = lipgloss.NewStyle().Foreground(lipgloss.Yellow)
+	red    = lipgloss.NewStyle().Foreground(lipgloss.Red)
+	green  = lipgloss.NewStyle().Foreground(lipgloss.Green)
 	// What terminals show for "gray"
 	gray = lipgloss.BrightBlack
 )
@@ -42,6 +46,10 @@ func padStart(text string, width int) string {
 // Cuts a line that may carry styles to the terminal width
 func clip(line string, width int) string {
 	return ansi.Truncate(line, max(0, width), "…")
+}
+
+func nameWithPID(name string, pid int) string {
+	return fmt.Sprintf("%s (%d)", name, pid)
 }
 
 func countProcesses(count int) string {

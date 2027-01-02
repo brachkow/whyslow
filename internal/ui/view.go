@@ -12,13 +12,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-var (
-	cyan   = lipgloss.NewStyle().Foreground(lipgloss.Cyan)
-	yellow = lipgloss.NewStyle().Foreground(lipgloss.Yellow)
-	red    = lipgloss.NewStyle().Foreground(lipgloss.Red)
-	green  = lipgloss.NewStyle().Foreground(lipgloss.Green)
-)
-
 func (m *Model) View() tea.View {
 	view := tea.NewView(m.render())
 	view.AltScreen = true
@@ -59,7 +52,7 @@ func (m *Model) render() string {
 
 // The name on the left, the sort order on the right
 func (m *Model) renderHeader() string {
-	left := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Cyan).Render("whyslow") + "  "
+	left := cyan.Bold(true).Render("whyslow") + "  "
 	right := "  " + dim.Render("sort: "+string(m.sort))
 	room := max(0, m.width-ansi.StringWidth(left)-ansi.StringWidth(right))
 	return left + strings.Repeat(" ", room) + right

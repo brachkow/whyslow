@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
+
+	"github.com/brachkow/whyslow/internal/analyze"
 )
 
 const (
@@ -73,7 +75,7 @@ func (m *Model) helpDialog() string {
 		m.help.FullHelpView(keys.FullHelp()),
 		"",
 		dim.Render("orphan: its parent exited · stale: left behind for long"),
-		dim.Render("runaway: at least 80% CPU for 10 minutes"),
+		dim.Render(fmt.Sprintf("runaway: at least %g%% CPU for %g minutes", analyze.DefaultThresholds.RunawayCPUPercent, analyze.DefaultThresholds.RunawayAfterMin)),
 		"",
 		dim.Render("any key closes this"),
 	)

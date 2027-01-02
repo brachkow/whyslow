@@ -25,7 +25,7 @@ func portAt(ports []int, column int) (int, bool) {
 	shown, _ := format.FitPorts(ports, portsWidth)
 	offset := column - portsStart
 	for _, port := range shown {
-		width := len(fmt.Sprintf(":%d", port))
+		width := len(format.Port(port))
 		if offset >= 0 && offset < width {
 			return port, true
 		}

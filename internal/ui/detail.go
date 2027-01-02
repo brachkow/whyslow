@@ -5,8 +5,6 @@ import (
 	"slices"
 	"strings"
 
-	"charm.land/lipgloss/v2"
-
 	"github.com/brachkow/whyslow/internal/analyze"
 	"github.com/brachkow/whyslow/internal/format"
 	"github.com/brachkow/whyslow/internal/origin"
@@ -36,7 +34,7 @@ func flagLine(flags []proc.Flag) string {
 			spans = append(spans, span{" · ", plain})
 		}
 		spans = append(spans,
-			span{string(flag.Kind), lipgloss.NewStyle().Bold(true).Foreground(flagColors[flag.Kind])},
+			span{string(flag.Kind), flagStyle(flag.Kind)},
 			span{" " + flag.Reason, plain},
 		)
 	}
@@ -61,8 +59,7 @@ func groupDetail(group *proc.Group, byPid map[int]*proc.Analyzed, width int) []s
 	summary := fmt.Sprintf("%s · CPU %s · %s · up %s", countProcesses(len(group.Processes)), format.CPU(group.CPUPercent), format.Memory(float64(group.RSSKb)), format.Duration(group.ElapsedSec))
 	chain := ""
 	if len(group.Processes) > 0 {
-		heaviest := slices.MaxFunc(group.Processes, func(a, b proc.Analyzed) int { return -analyze.ByCPU(a.Weight(), b.Weight()) })
-		chain = chainOf(heaviest, byPid)
+		chain = chainOf(analyze.Busiest(group.Processes), byPid)
 	}
 
 	return []string{
@@ -111,7 +108,7 @@ func batchDetail(rows []row) []string {
 	for _, entry := range rows {
 		if entry.kind == processRow {
 			count(*entry.process)
-			names = append(names, fmt.Sprintf("%s (%d)", entry.process.Name, entry.process.PID))
+			names = append(names, nameWithPID(entry.process.Name, entry.process.PID))
 			continue
 		}
 		for _, process := range entry.group.Processes {

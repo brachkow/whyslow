@@ -19,6 +19,10 @@ var flagColors = map[proc.FlagKind]color.Color{
 	proc.Runaway: lipgloss.Magenta,
 }
 
+func flagStyle(kind proc.FlagKind) lipgloss.Style {
+	return lipgloss.NewStyle().Bold(true).Foreground(flagColors[kind])
+}
+
 var sectionColors = map[proc.Section]color.Color{
 	proc.Leftovers:  lipgloss.Red,
 	proc.Projects:   lipgloss.Green,
@@ -46,14 +50,13 @@ const (
 func portSpans(ports []int, width int) []span {
 	shown, hidden := format.FitPorts(ports, width)
 	label := format.PortsLabel(shown, hidden)
-	link := lipgloss.NewStyle().Foreground(lipgloss.Cyan)
 
 	spans := []span{}
 	for index, port := range shown {
 		if index > 0 {
 			spans = append(spans, span{" ", plain})
 		}
-		spans = append(spans, span{fmt.Sprintf(":%d", port), link.Hyperlink(portURL(port))})
+		spans = append(spans, span{format.Port(port), cyan.Hyperlink(portURL(port))})
 	}
 	if hidden > 0 {
 		separator := ""
@@ -92,7 +95,7 @@ func renderGroup(group *proc.Group, expanded, selected bool, width int) string {
 	badgesWidth := 0
 	badges := []span{}
 	for _, flag := range group.Flags {
-		badges = append(badges, span{string(flag.Kind) + " ", lipgloss.NewStyle().Bold(true).Foreground(flagColors[flag.Kind])})
+		badges = append(badges, span{string(flag.Kind) + " ", flagStyle(flag.Kind)})
 		badgesWidth += len(flag.Kind) + 1
 	}
 	marker := "▸ "
@@ -123,6 +126,6 @@ func renderProcess(process *proc.Analyzed, label string, ports []int, selected b
 	}
 	spans = append(spans, portSpans(ports, portsWidth)...)
 	spans = append(spans, span{"  ", plain})
-	spans = append(spans, span{format.Truncate(strings.Join(flags, " "), max(0, width-fixedWidth)), lipgloss.NewStyle().Foreground(lipgloss.Yellow)})
+	spans = append(spans, span{format.Truncate(strings.Join(flags, " "), max(0, width-fixedWidth)), yellow})
 	return renderLine(selected, spans...)
 }
