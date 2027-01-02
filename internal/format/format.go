@@ -54,10 +54,14 @@ func Truncate(text string, width int) string {
 	return string(runes[:width-1]) + "…"
 }
 
+func Port(port int) string {
+	return fmt.Sprintf(":%d", port)
+}
+
 func PortsLabel(shown []int, hidden int) string {
 	parts := make([]string, 0, len(shown)+1)
 	for _, port := range shown {
-		parts = append(parts, fmt.Sprintf(":%d", port))
+		parts = append(parts, Port(port))
 	}
 	if hidden > 0 {
 		parts = append(parts, fmt.Sprintf("+%d", hidden))

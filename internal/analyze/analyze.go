@@ -29,7 +29,15 @@ type Context struct {
 	Now     time.Time
 }
 
-var DefaultThresholds = proc.Thresholds{
+type Thresholds struct {
+	StaleOrphanAfterMin float64
+	StuckAfterMin       float64
+	RunawayCPUPercent   float64
+	RunawayAfterMin     float64
+	Ignore              []string
+}
+
+var DefaultThresholds = Thresholds{
 	StaleOrphanAfterMin: 30,
 	StuckAfterMin:       10,
 	RunawayCPUPercent:   80,
@@ -45,7 +53,7 @@ func isSameProcess(previous sample, process proc.Info) bool {
 	return previous.command == process.Command && previous.elapsedSec <= process.ElapsedSec
 }
 
-func IsOrphan(process proc.Info, context Context, config proc.Thresholds) bool {
+func IsOrphan(process proc.Info, context Context, config Thresholds) bool {
 	return process.PID != context.SelfPID &&
 		!context.AdopterPIDs[process.PID] &&
 		context.AdopterPIDs[process.PPID] &&
@@ -58,7 +66,7 @@ func IsOrphan(process proc.Info, context Context, config proc.Thresholds) bool {
 		!slices.Contains(config.Ignore, process.Name)
 }
 
-func staleReason(process proc.Info, orphan bool, parent *proc.Info, config proc.Thresholds) string {
+func staleReason(process proc.Info, orphan bool, parent *proc.Info, config Thresholds) string {
 	stuck := process.ElapsedSec >= config.StuckAfterMin*60
 	if process.IsZombie() && stuck {
 		parentName := "?"
@@ -78,12 +86,12 @@ func staleReason(process proc.Info, orphan bool, parent *proc.Info, config proc.
 
 // Tracker remembers earlier samples, which CPU shares and runaway streaks are measured against
 type Tracker struct {
-	config       proc.Thresholds
+	config       Thresholds
 	samples      map[int]sample
 	highCPUSince map[int]time.Time
 }
 
-func NewTracker(config proc.Thresholds) *Tracker {
+func NewTracker(config Thresholds) *Tracker {
 	return &Tracker{config: config, samples: map[int]sample{}, highCPUSince: map[int]time.Time{}}
 }
 
@@ -210,6 +218,11 @@ func descending[T int | float64](a, b T) int {
 		return 1
 	}
 	return 0
+}
+
+// Busiest returns the process using the most CPU, the first of them on a tie. It panics on an empty list
+func Busiest(processes []proc.Analyzed) proc.Analyzed {
+	return slices.MaxFunc(processes, func(a, b proc.Analyzed) int { return -ByCPU(a.Weight(), b.Weight()) })
 }
 
 func ByCPU(a, b proc.Weight) int     { return descending(a.CPUPercent, b.CPUPercent) }

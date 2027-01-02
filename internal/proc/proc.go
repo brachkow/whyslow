@@ -44,6 +44,15 @@ type Analyzed struct {
 	Flags      []Flag  `json:"flags"`
 }
 
+// ByPID points into the slice, so the map is only good while the slice is not reordered or grown
+func ByPID(processes []Analyzed) map[int]*Analyzed {
+	byPid := make(map[int]*Analyzed, len(processes))
+	for index := range processes {
+		byPid[processes[index].PID] = &processes[index]
+	}
+	return byPid
+}
+
 // What a row is sorted by, the same for a process and a group
 type Weight struct {
 	CPUPercent float64
@@ -53,14 +62,6 @@ type Weight struct {
 
 func (p Analyzed) Weight() Weight {
 	return Weight{CPUPercent: p.CPUPercent, RSSKb: p.RSSKb, ElapsedSec: p.ElapsedSec}
-}
-
-type Thresholds struct {
-	StaleOrphanAfterMin float64
-	StuckAfterMin       float64
-	RunawayCPUPercent   float64
-	RunawayAfterMin     float64
-	Ignore              []string
 }
 
 type Section string

@@ -57,10 +57,6 @@ var (
 	SwapFullThresholds = Thresholds{Busy: 0.9, Heavy: 0.98}
 )
 
-func WorstLevel(levels ...Level) Level {
-	return slices.Max(append(levels, Quiet))
-}
-
 func LevelOf(value float64, thresholds Thresholds) Level {
 	if value >= thresholds.Heavy {
 		return Heavy

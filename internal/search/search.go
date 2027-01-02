@@ -2,10 +2,10 @@
 package search
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 
+	"github.com/brachkow/whyslow/internal/format"
 	"github.com/brachkow/whyslow/internal/proc"
 )
 
@@ -28,20 +28,12 @@ func includesAll(text string, terms []string) bool {
 	return true
 }
 
-func portsText(ports []int) string {
-	texts := make([]string, 0, len(ports))
-	for _, port := range ports {
-		texts = append(texts, fmt.Sprintf(":%d", port))
-	}
-	return strings.Join(texts, " ")
-}
-
 func groupText(group proc.Group) string {
-	return strings.Join([]string{group.Title, group.Why, group.Location, portsText(group.Ports)}, " ")
+	return strings.Join([]string{group.Title, group.Why, group.Location, format.PortsLabel(group.Ports, 0)}, " ")
 }
 
 func processText(process proc.Analyzed, ports []int) string {
-	return strings.Join([]string{process.Name, process.Args, strconv.Itoa(process.PID), portsText(ports)}, " ")
+	return strings.Join([]string{process.Name, process.Args, strconv.Itoa(process.PID), format.PortsLabel(ports, 0)}, " ")
 }
 
 // Groups matches every whitespace-separated term, case-insensitively
