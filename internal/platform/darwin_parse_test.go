@@ -167,7 +167,7 @@ func TestParseVMStatUsedBytes(t *testing.T) {
 	t.Run("adds app memory without purgeable pages, wired and compressed", func(t *testing.T) {
 		const want = int64((1000 - 20 + 200 + 300) * 16_384)
 
-		got, ok := platform.ParseVMStatUsedBytes(output)
+		got, ok := platform.ParseVMStat(output).UsedBytes()
 
 		if !ok || got != want {
 			t.Errorf("got (%d, %t), want (%d, true)", got, ok, want)
@@ -177,7 +177,7 @@ func TestParseVMStatUsedBytes(t *testing.T) {
 	t.Run("returns nothing when a field is missing", func(t *testing.T) {
 		incomplete := strings.Replace(output, "Anonymous pages", "Something else", 1)
 
-		got, ok := platform.ParseVMStatUsedBytes(incomplete)
+		got, ok := platform.ParseVMStat(incomplete).UsedBytes()
 
 		if ok {
 			t.Errorf("got (%d, true), want no result", got)
@@ -226,7 +226,7 @@ func TestParseVMStatCounters(t *testing.T) {
 	t.Run("turns swapped page counts into bytes", func(t *testing.T) {
 		want := platform.MemoryCounters{SwapIns: 246_451_674 * 16_384, SwapOuts: 264_805_311 * 16_384}
 
-		got := platform.ParseVMStatCounters(output)
+		got := platform.ParseVMStat(output).Counters()
 
 		if got == nil {
 			t.Fatalf("got nil, want %+v", want)
@@ -239,7 +239,7 @@ func TestParseVMStatCounters(t *testing.T) {
 	t.Run("returns nil when a counter is missing", func(t *testing.T) {
 		incomplete := strings.Replace(output, "Swapins", "Something else", 1)
 
-		got := platform.ParseVMStatCounters(incomplete)
+		got := platform.ParseVMStat(incomplete).Counters()
 
 		if got != nil {
 			t.Errorf("got %+v, want nil", *got)
@@ -249,7 +249,7 @@ func TestParseVMStatCounters(t *testing.T) {
 	t.Run("reads the RAM the compressor occupies", func(t *testing.T) {
 		const want = int64(300 * 16_384)
 
-		got, ok := platform.ParseVMStatCompressedBytes(output)
+		got, ok := platform.ParseVMStat(output).CompressedBytes()
 
 		if !ok || got != want {
 			t.Errorf("got (%d, %t), want (%d, true)", got, ok, want)
@@ -259,7 +259,7 @@ func TestParseVMStatCounters(t *testing.T) {
 	t.Run("has no compressed size without the compressor line", func(t *testing.T) {
 		incomplete := strings.Replace(output, "Pages occupied by compressor", "Something else", 1)
 
-		got, ok := platform.ParseVMStatCompressedBytes(incomplete)
+		got, ok := platform.ParseVMStat(incomplete).CompressedBytes()
 
 		if ok {
 			t.Errorf("got (%d, true), want no result", got)

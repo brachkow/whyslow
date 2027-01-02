@@ -51,21 +51,22 @@ func (*darwin) ReadProcesses() ([]proc.Info, error) {
 }
 
 func (*darwin) ReadMemoryUsage() MemoryUsage {
-	var vmStat, sysctl string
+	var vmStatOutput, sysctl string
 	var wait sync.WaitGroup
-	wait.Go(func() { vmStat, _ = run("vm_stat") })
+	wait.Go(func() { vmStatOutput, _ = run("vm_stat") })
 	wait.Go(func() { sysctl, _ = run("sysctl", "hw.memsize", "vm.swapusage", "kern.memorystatus_vm_pressure_level") })
 	wait.Wait()
 
+	vmStat := ParseVMStat(vmStatOutput)
 	usage := MemoryUsage{
 		TotalBytes: ParseMemsize(sysctl),
-		Counters:   ParseVMStatCounters(vmStat),
+		Counters:   vmStat.Counters(),
 		Pressure:   ParsePressureLevel(sysctl),
 	}
-	if used, ok := ParseVMStatUsedBytes(vmStat); ok {
+	if used, ok := vmStat.UsedBytes(); ok {
 		usage.UsedBytes = &used
 	}
-	if compressed, ok := ParseVMStatCompressedBytes(vmStat); ok {
+	if compressed, ok := vmStat.CompressedBytes(); ok {
 		usage.CompressedBytes = &compressed
 	}
 	if swapUsed, ok := ParseSwapUsedBytes(sysctl); ok {

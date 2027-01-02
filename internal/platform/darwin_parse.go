@@ -190,13 +190,14 @@ var (
 	vmStatLine = regexp.MustCompile(`^"?([^":]+)"?:\s+(\d+)\.?$`)
 )
 
-type vmStat struct {
+// VMStat is the output of `vm_stat`, parsed once for every figure read from it
+type VMStat struct {
 	pageSize int64
 	pages    map[string]int64
 }
 
-func parseVMStat(output string) vmStat {
-	result := vmStat{pages: map[string]int64{}}
+func ParseVMStat(output string) VMStat {
+	result := VMStat{pages: map[string]int64{}}
 	if match := vmPageSize.FindStringSubmatch(output); match != nil {
 		result.pageSize, _ = strconv.ParseInt(match[1], 10, 64)
 	}
@@ -208,10 +209,9 @@ func parseVMStat(output string) vmStat {
 	return result
 }
 
-// ParseVMStatUsedBytes uses the same definition as Activity Monitor's Memory Used:
+// UsedBytes uses the same definition as Activity Monitor's Memory Used:
 // app memory (anonymous minus purgeable) + wired + compressed
-func ParseVMStatUsedBytes(output string) (int64, bool) {
-	stat := parseVMStat(output)
+func (stat VMStat) UsedBytes() (int64, bool) {
 	anonymous, hasAnonymous := stat.pages["Anonymous pages"]
 	purgeable, hasPurgeable := stat.pages["Pages purgeable"]
 	wired, hasWired := stat.pages["Pages wired down"]
@@ -243,8 +243,7 @@ func ParseSwapUsedBytes(output string) (int64, bool) {
 	return int64(math.Round(amount * unitBytes[match[2]])), true
 }
 
-func ParseVMStatCompressedBytes(output string) (int64, bool) {
-	stat := parseVMStat(output)
+func (stat VMStat) CompressedBytes() (int64, bool) {
 	occupied, found := stat.pages["Pages occupied by compressor"]
 	if stat.pageSize == 0 || !found {
 		return 0, false
@@ -252,8 +251,7 @@ func ParseVMStatCompressedBytes(output string) (int64, bool) {
 	return occupied * stat.pageSize, true
 }
 
-func ParseVMStatCounters(output string) *MemoryCounters {
-	stat := parseVMStat(output)
+func (stat VMStat) Counters() *MemoryCounters {
 	swapIns, hasIns := stat.pages["Swapins"]
 	swapOuts, hasOuts := stat.pages["Swapouts"]
 	if stat.pageSize == 0 || !hasIns || !hasOuts {
